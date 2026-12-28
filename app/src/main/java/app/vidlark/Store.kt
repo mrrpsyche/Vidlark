@@ -1,0 +1,35 @@
+package app.vidlark
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Video(val url: String, val title: String, val channel: String, val thumb: String)
+
+class Store(context: Context) {
+    private val prefs = context.getSharedPreferences("vidlark", Context.MODE_PRIVATE)
+
+    fun list(key: String): List<Video> {
+        val array = JSONArray(prefs.getString(key, "[]"))
+        return List(array.length()) {
+            val o = array.getJSONObject(it)
+            Video(o.getString("u"), o.getString("t"), o.getString("c"), o.getString("i"))
+        }
+    }
+
+    private fun save(key: String, items: List<Video>) {
+        val array = JSONArray()
+        items.forEach {
+            array.put(JSONObject().put("u", it.url).put("t", it.title)
+                .put("c", it.channel).put("i", it.thumb))
+        }
+        prefs.edit().putString(key, array.toString()).apply()
+    }
+
+    fun add(key: String, v: Video) =
+        save(key, (listOf(v) + list(key).filter { it.url != v.url }).take(100))
+
+    fun remove(key: String, url: String) = save(key, list(key).filter { it.url != url })
+
+    fun clear(key: String) = save(key, emptyList())
+}

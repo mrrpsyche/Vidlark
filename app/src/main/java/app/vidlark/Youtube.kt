@@ -1,0 +1,63 @@
+package app.vidlark
+
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+
+const val AGENT = "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
+
+object Http : Downloader() {
+    private val client = OkHttpClient()
+
+    override fun execute(request: Request): Response {
+        val method = request.httpMethod()
+        val body = request.dataToSend()?.toRequestBody()
+            ?: if (method == "POST") ByteArray(0).toRequestBody() else null
+        val builder = okhttp3.Request.Builder().url(request.url()).method(method, body)
+            .header("User-Agent", AGENT)
+        request.headers().forEach { (name, values) ->
+            builder.removeHeader(name)
+            values.forEach { builder.addHeader(name, it) }
+        }
+        client.newCall(builder.build()).execute().use {
+            return Response(it.code, it.message, it.headers.toMultimap(),
+                it.body?.string(), it.request.url.toString())
+        }
+    }
+}
+
+// All extractor calls live here, so YouTube fixes stay in one file.
+object Youtube {
+    private val service get() = ServiceList.YouTube
+
+    init { NewPipe.init(Http) }
+
+    fun search(query: String): List<Video> {
+        val handler = service.searchQHFactory.fromQuery(query, listOf("videos"), "")
+        return SearchInfo.getInfo(service, handler).relatedItems
+            .filterIsInstance<StreamInfoItem>().map { it.toVideo() }
+    }
+
+    fun latest(channelUrl: String): List<Video> {
+        val channel = ChannelInfo.getInfo(service, channelUrl)
+        val tab = channel.tabs.firstOrNull { ChannelTabs.VIDEOS in it.contentFilters }
+            ?: return emptyList()
+        return ChannelTabInfo.getInfo(service, tab).relatedItems
+            .filterIsInstance<StreamInfoItem>().take(10).map { it.toVideo() }
+    }
+
+    fun details(url: String): StreamInfo = StreamInfo.getInfo(service, url)
+
+    private fun StreamInfoItem.toVideo() =
+        Video(url, name, uploaderName ?: "", thumbnails.lastOrNull()?.url ?: "")
+}
