@@ -10,8 +10,9 @@ android {
         applicationId = "app.vidlark"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
+        versionCode = build
+        versionName = "0.2.$build"
     }
     val ks = System.getenv("KEYSTORE_FILE")
     signingConfigs {
@@ -36,7 +37,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")

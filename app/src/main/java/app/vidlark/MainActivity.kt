@@ -14,7 +14,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -73,6 +76,8 @@ private fun App(store: Store) {
     var playing by remember { mutableStateOf<Video?>(null) }
     var typed by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
+    var chip by remember { mutableStateOf("All") }
+    var settings by remember { mutableStateOf(false) }
 
     val current = playing
     if (current != null) {
@@ -80,7 +85,23 @@ private fun App(store: Store) {
         Watch(store, current)
         return
     }
-    Scaffold(bottomBar = {
+    if (settings) AlertDialog(
+        onDismissRequest = { settings = false },
+        title = { Text("Vidlark " + BuildConfig.VERSION_NAME) },
+        text = {
+            Column {
+                TextButton({ store.clear("history") }) { Text("Clear watch history") }
+                TextButton({ store.saveSearches(emptyList()) }) { Text("Clear search history") }
+            }
+        },
+        confirmButton = { TextButton({ settings = false }) { Text("Close") } })
+    Scaffold(topBar = {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Vidlark", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Settings") }
+        }
+    }, bottomBar = {
         NavigationBar {
             listOf("Home" to Icons.Default.Home, "Search" to Icons.Default.Search,
                 "Library" to Icons.Default.Favorite).forEachIndexed { i, (name, icon) ->
@@ -90,21 +111,68 @@ private fun App(store: Store) {
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> Home(store) { playing = it }
-                1 -> {
-                    OutlinedTextField(typed, { typed = it },
-                        Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
-                        label = { Text("Search videos") },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { query = typed.trim() }))
-                    if (query.isNotEmpty()) {
-                        val result = load(query) { Youtube.search(query) }
+                0 -> {
+                    Row(Modifier.padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("All", "Tech", "Music").forEach {
+                            FilterChip(chip == it, { chip = it }, { Text(it) })
+                        }
+                    }
+                    if (chip == "All") Home(store) { playing = it }
+                    else {
+                        val result = load(chip) { Youtube.search(chip) }
                         result.data?.let { list -> Videos(list) { playing = it } }
                             ?: Status(result.error)
                     }
                 }
+                1 -> Search(store, typed, query, { typed = it }, {
+                    typed = it
+                    query = it
+                    store.addSearch(it)
+                }) { playing = it }
                 else -> Library(store) { playing = it }
             }
+        }
+    }
+}
+
+@Composable
+private fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
+                   submit: (String) -> Unit, open: (Video) -> Unit) {
+    val focus = LocalFocusManager.current
+    fun go(text: String) {
+        if (text.isBlank()) return
+        focus.clearFocus()
+        submit(text.trim())
+    }
+    OutlinedTextField(typed, type, Modifier.fillMaxWidth().padding(12.dp), singleLine = true,
+        label = { Text("Search videos") },
+        trailingIcon = {
+            if (typed.isNotEmpty()) IconButton({ type("") }) { Icon(Icons.Default.Close, "Clear") }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { go(typed) }))
+
+    if (query.isNotEmpty() && typed.trim() == query) {
+        val result = load(query) { Youtube.search(query) }
+        result.data?.let { Videos(it, open) } ?: Status(result.error)
+        return
+    }
+    var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(typed) {
+        suggestions = emptyList()
+        if (typed.isNotBlank()) {
+            delay(300)
+            suggestions = withContext(Dispatchers.IO) {
+                runCatching { Youtube.suggest(typed) }.getOrDefault(emptyList())
+            }
+        }
+    }
+    val recent = store.searches().filter { it.contains(typed.trim(), ignoreCase = true) }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items((recent + suggestions).distinct()) { text ->
+            ListItem({ Text(text) }, Modifier.clickable { go(text) },
+                supportingContent = if (text in recent) ({ Text("Recent") }) else null)
         }
     }
 }
@@ -117,7 +185,7 @@ private fun Home(store: Store, open: (Video) -> Unit) {
         Text("Search for a video and tap Subscribe to fill your Home.", Modifier.padding(16.dp))
         return
     }
-    val feed = load(Unit) {
+    val feed = load("all") {
         val history = store.list("history")
         val watched = history.map { it.url }.toSet()
         val score = history.groupingBy { it.channel }.eachCount()

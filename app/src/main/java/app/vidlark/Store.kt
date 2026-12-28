@@ -9,6 +9,16 @@ data class Video(val url: String, val title: String, val channel: String, val th
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("vidlark", Context.MODE_PRIVATE)
 
+    fun searches(): List<String> {
+        val a = JSONArray(prefs.getString("searches", "[]"))
+        return List(a.length()) { a.getString(it) }
+    }
+
+    fun addSearch(q: String) = saveSearches((listOf(q) + searches().filter { it != q }).take(15))
+
+    fun saveSearches(items: List<String>) =
+        prefs.edit().putString("searches", JSONArray(items).toString()).apply()
+
     fun list(key: String): List<Video> {
         val array = JSONArray(prefs.getString(key, "[]"))
         return List(array.length()) {

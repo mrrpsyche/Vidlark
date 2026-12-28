@@ -24,9 +24,9 @@ jobs:
             export KEYSTORE_FILE="$RUNNER_TEMP/key.jks"
           fi
           gradle :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Vidlark.apk
+          cp app/build/outputs/apk/release/app-release.apk "Vidlark-0.2.$GITHUB_RUN_NUMBER.apk"
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          files: Vidlark.apk
+          tag_name: v0.2.${{ github.run_number }}
+          files: Vidlark-*.apk
           prerelease: true
