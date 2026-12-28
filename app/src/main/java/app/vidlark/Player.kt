@@ -1,8 +1,13 @@
 package app.vidlark
 
+import android.view.GestureDetector
+import android.view.MotionEvent
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -21,17 +26,17 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 
 private fun height(resolution: String) = resolution.substringBefore("p").toIntOrNull() ?: 0
 
+private fun videos(info: StreamInfo) = info.videoOnlyStreams
+    .filter { it.isUrl && it.format == MediaFormat.MPEG_4 }
+    .sortedBy { height(it.getResolution()) }
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private fun source(info: StreamInfo, max: Int): MediaSource? {
     val factory = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(AGENT))
     fun make(url: String) = factory.createMediaSource(MediaItem.fromUri(url))
-
-    val choices = info.videoOnlyStreams
-        .filter { it.isUrl && it.format == MediaFormat.MPEG_4 }
-        .sortedBy { height(it.getResolution()) }
+    val choices = videos(info)
     val video = choices.lastOrNull { height(it.getResolution()) <= max } ?: choices.firstOrNull()
-    val audio = info.audioStreams
-        .filter { it.isUrl && it.format == MediaFormat.M4A }
+    val audio = info.audioStreams.filter { it.isUrl && it.format == MediaFormat.M4A }
         .maxByOrNull { it.averageBitrate }
     if (video != null && audio != null) {
         return MergingMediaSource(make(video.content), make(audio.content))
@@ -46,12 +51,26 @@ private fun source(info: StreamInfo, max: Int): MediaSource? {
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun VideoPlayer(info: StreamInfo, max: Int) {
+fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
+                toggleFull: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
+    var quality by remember { mutableIntStateOf(max) }
+    var controls by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val isFull by rememberUpdatedState(full)
+    val onFull by rememberUpdatedState(toggleFull)
     val player = remember(info) {
-        ExoPlayer.Builder(context).build().apply {
-            source(info, max)?.let { setMediaSource(it); prepare(); playWhenReady = true }
+        ExoPlayer.Builder(context)
+            .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
+    }
+    LaunchedEffect(player, quality) {
+        val at = player.currentPosition
+        val play = player.mediaItemCount == 0 || player.playWhenReady
+        source(info, quality)?.let {
+            player.setMediaSource(it, at)
+            player.prepare()
+            player.playWhenReady = play
         }
     }
     DisposableEffect(player) {
@@ -61,8 +80,59 @@ fun VideoPlayer(info: StreamInfo, max: Int) {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer); player.release() }
     }
-    AndroidView(
-        factory = { PlayerView(it) },
-        update = { it.player = player; it.keepScreenOn = true },
-        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+    Box(modifier) {
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
+            PlayerView(c).apply {
+                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                setShowNextButton(false)
+                setShowPreviousButton(false)
+                setFullscreenButtonClickListener { onFull() }
+                setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
+                    controls = it == android.view.View.VISIBLE
+                })
+                var startY = 0f
+                var startTime = 0L
+                var dragging = false
+                val taps = GestureDetector(c, object : GestureDetector.SimpleOnGestureListener() {
+                    override fun onDown(e: MotionEvent) = true
+                    override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                        if (isControllerFullyVisible) hideController() else showController()
+                        return true
+                    }
+                    override fun onDoubleTap(e: MotionEvent): Boolean {
+                        if (e.x < width / 2) this@apply.player?.seekBack()
+                        else this@apply.player?.seekForward()
+                        return true
+                    }
+                })
+                setOnTouchListener { _, e ->
+                    taps.onTouchEvent(e)
+                    val dy = e.rawY - startY
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            startY = e.rawY
+                            startTime = e.eventTime
+                            dragging = false
+                        }
+                        MotionEvent.ACTION_MOVE -> if (!isFull && (dragging || dy > 30)) {
+                            dragging = true
+                            drag(dy)
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
+                            release(dy * 1000 / (e.eventTime - startTime).coerceAtLeast(1))
+                        }
+                    }
+                    true
+                }
+            }
+        }, update = { it.player = player; it.keepScreenOn = true })
+        if (controls) Box(Modifier.align(Alignment.TopEnd)) {
+            TextButton({ menu = true }) { Text("${quality}p", color = Color.White) }
+            DropdownMenu(menu, { menu = false }) {
+                videos(info).map { height(it.getResolution()) }.distinct().forEach {
+                    DropdownMenuItem({ Text("${it}p") }, { quality = it; menu = false })
+                }
+            }
+        }
+    }
 }

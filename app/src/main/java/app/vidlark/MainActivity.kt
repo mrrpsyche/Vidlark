@@ -1,5 +1,13 @@
 package app.vidlark
 import android.os.Bundle
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -50,6 +58,7 @@ class MainActivity : ComponentActivity() {
 private sealed interface Page
 private data object SearchPage : Page
 private data object SettingsPage : Page
+private data class ChannelPage(val url: String) : Page
 private data class WatchPage(val video: Video) : Page
 
 @Composable
@@ -61,10 +70,20 @@ private fun App(store: Store) {
     var query by remember { mutableStateOf("") }
     val open: (Video) -> Unit = { pages.add(WatchPage(it)) }
     fun back() { pages.removeAt(pages.lastIndex) }
-    BackHandler(pages.isNotEmpty()) { back() }
+    var lastBack by remember { mutableLongStateOf(0L) }
+    fun toList() { while (pages.lastOrNull() is WatchPage) back() }
+    BackHandler(pages.isNotEmpty() || System.currentTimeMillis() - lastBack < 500) {
+        val now = System.currentTimeMillis()
+        if (now - lastBack < 500) toList() else if (pages.isNotEmpty()) {
+            val watching = pages.last() is WatchPage
+            back()
+            lastBack = if (watching) now else 0L
+        }
+    }
 
-    when (val page = pages.lastOrNull()) {
-        is WatchPage -> key(page.video.url) { Watch(store, page.video, open) }
+    when (val page = pages.lastOrNull { it !is WatchPage }) {
+        is ChannelPage -> Channel(store, page.url, open) { back() }
+        is WatchPage -> {}
         SearchPage -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             TopBar("Search", { back() })
             Search(store, typed, query, { typed = it }, {
@@ -92,7 +111,7 @@ private fun App(store: Store) {
             }
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
-                if (tab == 1) Library(store, open)
+                if (tab == 1) Library(store, open) { pages.add(ChannelPage(it)) }
                 else {
                     Row(Modifier.padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -104,6 +123,10 @@ private fun App(store: Store) {
                 }
             }
         }
+    }
+    val top = pages.lastOrNull()
+    if (top is WatchPage) key(top.video.url) {
+        Watch(store, top.video, open, { pages.add(ChannelPage(it)) }, { toList() })
     }
 }
 
@@ -228,7 +251,7 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
 }
 
 @Composable
-fun Library(store: Store, open: (Video) -> Unit) {
+fun Library(store: Store, open: (Video) -> Unit, channel: (String) -> Unit) {
     var key by remember { mutableStateOf("history") }
     var version by remember { mutableIntStateOf(0) }
     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -239,7 +262,7 @@ fun Library(store: Store, open: (Video) -> Unit) {
     val items = remember(key, version) { store.list(key) }
     if (key == "subs") LazyColumn {
         items(items) { c ->
-            ListItem({ Text(c.title) }, trailingContent = {
+            ListItem({ Text(c.title) }, Modifier.clickable { channel(c.url) }, trailingContent = {
                 TextButton({ store.remove("subs", c.url); version++ }) { Text("Unsubs") }
             })
         }
@@ -276,11 +299,35 @@ fun Settings(store: Store, back: () -> Unit) {
 }
 
 @Composable
-fun Watch(store: Store, video: Video, open: (Video) -> Unit) {
+fun Watch(store: Store, video: Video, open: (Video) -> Unit,
+          openChannel: (String) -> Unit, close: () -> Unit) {
+    var full by remember { mutableStateOf(false) }
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val activity = LocalContext.current as Activity
+    DisposableEffect(full) {
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        if (full) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            bars.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    BackHandler(full) { full = false }
     LaunchedEffect(Unit) { store.add("history", video) }
     val result = load<StreamInfo>(video.url) { Youtube.details(video.url) }
     val info = result.data
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    Surface(Modifier.fillMaxSize().graphicsLayer {
+        translationY = offset.value
+        val part = (offset.value / size.height).coerceIn(0f, 1f)
+        scaleX = 1f - part * 0.2f
+        scaleY = 1f - part * 0.2f
+        alpha = 1f - part * 0.5f
+    }) {
+    Column(if (full) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding()) {
         if (info == null) {
             if (result.error == null) {
                 AsyncImage(video.thumb, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
@@ -288,11 +335,21 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit) {
             Status(result.error)
         }
         else {
-            VideoPlayer(info, store.resolution)
+            VideoPlayer(info, store.resolution,
+                if (full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                full, { full = !full },
+                { y -> scope.launch { offset.snapTo(y.coerceAtLeast(0f)) } },
+                { speed ->
+                    scope.launch {
+                        if (offset.value > 500f || speed > 1500f) {
+                            offset.animateTo(activity.window.decorView.height.toFloat())
+                            close()
+                        } else offset.animateTo(0f)
+                    }
+                })
             val channel = info.uploaderUrl ?: ""
             var subscribed by remember { mutableStateOf(store.list("subs").any { it.url == channel }) }
-            var saved by remember { mutableStateOf(false) }
-            var expanded by remember { mutableStateOf(false) }
+                        var expanded by remember { mutableStateOf(false) }
             val avatar = info.uploaderAvatars.lastOrNull()?.url ?: ""
             val hidden = remember { store.list("hidden").map { it.url }.toSet() }
             val next = remember(info) {
@@ -300,14 +357,15 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit) {
                     .distinctBy { it.url }.filter { it.url != video.url && it.url !in hidden }
             }
             var removed by remember { mutableStateOf(emptySet<String>()) }
-            LazyColumn {
+            if (!full) LazyColumn {
                 item {
                     Column(Modifier.padding(12.dp)) {
                         Text(video.title, Modifier.clickable { expanded = !expanded },
                             maxLines = if (expanded) Int.MAX_VALUE else 2,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium)
-                        Row(Modifier.padding(vertical = 10.dp),
+                        Row(Modifier.clickable(enabled = channel.isNotEmpty()) { openChannel(channel) }
+                            .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             AsyncImage(avatar, null, Modifier.size(40.dp).clip(CircleShape),
                                 contentScale = ContentScale.Crop)
@@ -326,9 +384,6 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit) {
                             if (subscribed) OutlinedButton(toggle) { Text("Unsubs") }
                             else Button(toggle, enabled = channel.isNotEmpty()) { Text("Subs") }
                         }
-                        OutlinedButton({ store.add("later", video); saved = true }) {
-                            Text(if (saved) "Saved" else "Watch later")
-                        }
                         Text("Up next", Modifier.padding(top = 12.dp))
                     }
                 }
@@ -337,5 +392,6 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit) {
                 }
             }
         }
+    }
     }
 }
