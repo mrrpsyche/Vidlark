@@ -22,6 +22,9 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.PlayerView
 import org.schabi.newpipe.extractor.MediaFormat
+import org.schabi.newpipe.extractor.stream.AudioTrackType
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import org.schabi.newpipe.extractor.stream.StreamInfo
 
 private fun height(resolution: String) = resolution.substringBefore("p").toIntOrNull() ?: 0
@@ -31,13 +34,20 @@ private fun videos(info: StreamInfo) = info.videoOnlyStreams
     .sortedBy { height(it.getResolution()) }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun source(info: StreamInfo, max: Int): MediaSource? {
+private fun tracks(info: StreamInfo) = info.audioStreams
+    .filter { it.isUrl && it.format == MediaFormat.M4A }
+
+private fun source(info: StreamInfo, max: Int, language: String?): MediaSource? {
     val factory = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(AGENT))
     fun make(url: String) = factory.createMediaSource(MediaItem.fromUri(url))
     val choices = videos(info)
     val video = choices.lastOrNull { height(it.getResolution()) <= max } ?: choices.firstOrNull()
-    val audio = info.audioStreams.filter { it.isUrl && it.format == MediaFormat.M4A }
-        .maxByOrNull { it.averageBitrate }
+    val all = tracks(info)
+    val wanted = all.filter { language != null && it.audioTrackName == language }
+        .ifEmpty { all.filter { it.audioTrackType == AudioTrackType.ORIGINAL } }
+        .ifEmpty { all.filter { it.audioTrackType != AudioTrackType.DUBBED } }
+        .ifEmpty { all }
+    val audio = wanted.maxByOrNull { it.averageBitrate }
     if (video != null && audio != null) {
         return MergingMediaSource(make(video.content), make(audio.content))
     }
@@ -57,17 +67,18 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
     val owner = LocalLifecycleOwner.current
     var quality by remember { mutableIntStateOf(max) }
     var controls by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf("") }
+    var language by remember { mutableStateOf<String?>(null) }
     val isFull by rememberUpdatedState(full)
     val onFull by rememberUpdatedState(toggleFull)
     val player = remember(info) {
         ExoPlayer.Builder(context)
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
     }
-    LaunchedEffect(player, quality) {
+    LaunchedEffect(player, quality, language) {
         val at = player.currentPosition
         val play = player.mediaItemCount == 0 || player.playWhenReady
-        source(info, quality)?.let {
+        source(info, quality, language)?.let {
             player.setMediaSource(it, at)
             player.prepare()
             player.playWhenReady = play
@@ -126,11 +137,26 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 }
             }
         }, update = { it.player = player; it.keepScreenOn = true })
-        if (controls) Box(Modifier.align(Alignment.TopEnd)) {
-            TextButton({ menu = true }) { Text("${quality}p", color = Color.White) }
-            DropdownMenu(menu, { menu = false }) {
-                videos(info).map { height(it.getResolution()) }.distinct().forEach {
-                    DropdownMenuItem({ Text("${it}p") }, { quality = it; menu = false })
+        if (controls || menu.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd)) {
+            IconButton({ menu = "main" }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }
+            DropdownMenu(menu.isNotEmpty(), { menu = "" }) {
+                @Composable
+                fun item(text: String, click: () -> Unit) = DropdownMenuItem({ Text(text) }, click)
+                when (menu) {
+                    "main" -> {
+                        item("Audio language") { menu = "audio" }
+                        item("Resolution (${quality}p)") { menu = "video" }
+                        item("Share") { menu = ""; share(context, info.url) }
+                    }
+                    "video" -> videos(info).map { height(it.getResolution()) }.distinct().forEach {
+                        item("${it}p") { quality = it; menu = "" }
+                    }
+                    "audio" -> {
+                        item("Original") { language = null; menu = "" }
+                        tracks(info).mapNotNull { it.audioTrackName }.distinct().forEach {
+                            item(it) { language = it; menu = "" }
+                        }
+                    }
                 }
             }
         }

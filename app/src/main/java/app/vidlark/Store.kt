@@ -25,6 +25,7 @@ class Store(context: Context) {
         prefs.edit().putString("searches", JSONArray(items).toString()).apply()
 
     fun list(key: String): List<Video> {
+        if (key == "hidden") return emptyList()
         val array = JSONArray(prefs.getString(key, "[]"))
         return List(array.length()) {
             val o = array.getJSONObject(it)
@@ -45,6 +46,9 @@ class Store(context: Context) {
         save(key, (listOf(v) + list(key).filter { it.url != v.url }).take(100))
 
     fun remove(key: String, url: String) = save(key, list(key).filter { it.url != url })
+
+    fun setThumb(url: String, thumb: String) =
+        save("subs", list("subs").map { if (it.url == url) it.copy(thumb = thumb) else it })
 
     fun clear(key: String) = save(key, emptyList())
 }

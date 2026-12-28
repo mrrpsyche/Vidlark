@@ -32,18 +32,27 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 @Composable
 fun TopBar(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 56.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (back != null) IconButton(back) { Icon(Icons.Default.ArrowBack, "Back") }
-        Text(title, Modifier.weight(1f).padding(start = 12.dp),
-            style = MaterialTheme.typography.titleLarge)
-        actions()
+    Surface(color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp).heightIn(min = 56.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (back != null) IconButton(back) { Icon(Icons.Default.ArrowBack, "Back") }
+            Text(title, Modifier.weight(1f).padding(start = 12.dp), maxLines = 1,
+                style = MaterialTheme.typography.titleLarge)
+            actions()
+        }
     }
+}
+
+fun share(context: android.content.Context, url: String) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+        .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, url)
+    context.startActivity(android.content.Intent.createChooser(send, "Share"))
 }
 
 @Composable
 fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, hide: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     Row(Modifier.fillMaxWidth().clickable { open(v) }.padding(start = 12.dp, top = 3.dp, bottom = 3.dp)) {
         AsyncImage(v.thumb, null, Modifier.width(140.dp).aspectRatio(16f / 9f))
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
@@ -55,10 +64,8 @@ fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, hide: () -> Unit) {
         Box {
             IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("Watch later") },
-                    { store.add("later", v); menu = false })
-                DropdownMenuItem({ Text("Not interested") },
-                    { store.add("hidden", v); menu = false; hide() })
+                DropdownMenuItem({ Text("Share") }, { menu = false; share(context, v.url) })
+                DropdownMenuItem({ Text("Watch later") }, { store.add("later", v); menu = false })
             }
         }
     }

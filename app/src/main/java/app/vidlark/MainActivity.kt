@@ -1,5 +1,8 @@
 package app.vidlark
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.compose.animation.core.Animatable
@@ -46,6 +49,8 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val clear = android.graphics.Color.TRANSPARENT
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(clear, clear))
         val store = Store(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF90CAF9))) {
@@ -59,6 +64,7 @@ private sealed interface Page
 private data object SearchPage : Page
 private data object SettingsPage : Page
 private data class ChannelPage(val url: String) : Page
+private data class PlaylistPage(val url: String, val name: String) : Page
 private data class WatchPage(val video: Video) : Page
 
 @Composable
@@ -82,9 +88,11 @@ private fun App(store: Store) {
     }
 
     when (val page = pages.lastOrNull { it !is WatchPage }) {
-        is ChannelPage -> Channel(store, page.url, open) { back() }
+        is ChannelPage -> Channel(store, page.url, open,
+            { url, name -> pages.add(PlaylistPage(url, name)) }) { back() }
+        is PlaylistPage -> Playlist(store, page.url, page.name, open) { back() }
         is WatchPage -> {}
-        SearchPage -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        SearchPage -> Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
             TopBar("Search", { back() })
             Search(store, typed, query, { typed = it }, {
                 typed = it
@@ -95,7 +103,7 @@ private fun App(store: Store) {
         SettingsPage -> Settings(store) { back() }
         null -> Scaffold(
             topBar = {
-                Box(Modifier.statusBarsPadding()) {
+                Box {
                     TopBar("Vidlark") {
                         IconButton({ typed = ""; query = ""; pages.add(SearchPage) }) {
                             Icon(Icons.Default.Search, "Search")
@@ -133,16 +141,31 @@ private fun App(store: Store) {
 class Load<T>(val data: T? = null, val error: String? = null)
 
 private var attempt by mutableIntStateOf(0)
+private val cache = mutableMapOf<Any, Any>()
 
+fun refresh(key: Any) {
+    cache.remove(key)
+    attempt++
+}
+
+@Suppress("UNCHECKED_CAST")
 @Composable
-fun <T> load(key: Any, block: () -> T): Load<T> {
-    var state by remember(key, attempt) { mutableStateOf(Load<T>()) }
+fun <T> load(key: Any, keep: Boolean = false, block: () -> T): Load<T> {
+    var state by remember(key, attempt) { mutableStateOf(Load(cache[key] as T?)) }
     LaunchedEffect(key, attempt) {
-        state = withContext(Dispatchers.IO) {
-            try { Load(block()) } catch (e: Exception) { Load(error = e.toString()) }
+        if (state.data == null) state = withContext(Dispatchers.IO) {
+            try {
+                Load(block().also { if (keep) cache[key] = it as Any })
+            } catch (e: Exception) { Load(error = e.toString()) }
         }
     }
     return state
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Pull(key: Any, content: @Composable () -> Unit) {
+    PullToRefreshBox(false, { refresh(key) }, Modifier.fillMaxSize()) { content() }
 }
 
 @Composable
@@ -207,13 +230,16 @@ fun Subs(store: Store, open: (Video) -> Unit) {
         Text("Search for a video and tap Subs to fill this list.", Modifier.padding(16.dp))
         return
     }
-    val feed = load("subs") {
+    val key = "subs" + subs.joinToString { it.url }
+    val feed = load(key, true) {
         val results = subs.map { runCatching { Youtube.latest(it.url) } }
         if (results.all { it.isFailure }) throw Exception(results.first().exceptionOrNull())
         results.flatMap { it.getOrDefault(emptyList()) }.sortedByDescending { it.time }
     }
-    feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) }
-        ?: Status(feed.error)
+    Pull(key) {
+        feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) }
+            ?: Status(feed.error)
+    }
 }
 
 // Nightfall: simple on-device scoring from history and searches.
@@ -226,7 +252,7 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
         Text("Search and watch something to start Nightfall.", Modifier.padding(16.dp))
         return
     }
-    val feed = load("nightfall") {
+    val feed = load("nightfall", true) {
         val liked = history.take(30).groupingBy { it.channel }.eachCount()
         val words = (searches.take(8) + history.take(8).map { it.title })
             .flatMap { it.lowercase().split(" ") }.filter { it.length > 3 }.toSet()
@@ -246,8 +272,10 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
             .groupBy { it.channel }.values.flatMap { it.take(3).withIndex() }
             .sortedBy { it.index }.map { it.value }
     }
-    feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) }
-        ?: Status(feed.error)
+    Pull("nightfall") {
+        feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) }
+            ?: Status(feed.error)
+    }
 }
 
 @Composable
@@ -262,7 +290,14 @@ fun Library(store: Store, open: (Video) -> Unit, channel: (String) -> Unit) {
     val items = remember(key, version) { store.list(key) }
     if (key == "subs") LazyColumn {
         items(items) { c ->
-            ListItem({ Text(c.title) }, Modifier.clickable { channel(c.url) }, trailingContent = {
+            if (c.thumb.isEmpty()) LaunchedEffect(c.url) {
+                val icon = withContext(Dispatchers.IO) { runCatching { Youtube.avatar(c.url) }.getOrNull() }
+                if (icon != null) { store.setThumb(c.url, icon); version++ }
+            }
+            ListItem({ Text(c.title) }, Modifier.clickable { channel(c.url) },
+                leadingContent = {
+                    AsyncImage(c.thumb, null, Modifier.size(44.dp).clip(CircleShape))
+                }, trailingContent = {
                 TextButton({ store.remove("subs", c.url); version++ }) { Text("Unsubs") }
             })
         }
@@ -275,7 +310,7 @@ fun Settings(store: Store, back: () -> Unit) {
     @Composable
     fun action(title: String, run: () -> Unit) =
         ListItem({ Text(title) }, Modifier.clickable { run(); message = "Done: $title" })
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar("Settings", back)
         var resolution by remember { mutableIntStateOf(store.resolution) }
         Text("Video", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
@@ -290,7 +325,6 @@ fun Settings(store: Store, back: () -> Unit) {
         Text("Data", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
         action("Clear watch history") { store.clear("history") }
         action("Clear search history") { store.saveSearches(emptyList()) }
-        action("Show hidden videos again") { store.clear("hidden") }
         Text("About", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
         ListItem({ Text("Vidlark " + BuildConfig.VERSION_NAME) },
             supportingContent = { Text("GPL-3.0 · github.com/mrrpsyche/Vidlark") })
@@ -315,6 +349,11 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             bars.show(WindowInsetsCompat.Type.systemBars())
         }
+    }
+    DisposableEffect(Unit) {
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        bars.isAppearanceLightStatusBars = false
+        onDispose { bars.isAppearanceLightStatusBars = true }
     }
     BackHandler(full) { full = false }
     LaunchedEffect(Unit) { store.add("history", video) }

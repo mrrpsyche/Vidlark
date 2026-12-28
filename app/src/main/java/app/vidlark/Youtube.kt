@@ -51,6 +51,9 @@ object Youtube {
     fun suggest(query: String): List<String> =
         service.suggestionExtractor.suggestionList(query)
 
+    fun avatar(channelUrl: String): String? =
+        ChannelInfo.getInfo(service, channelUrl).avatars.lastOrNull()?.url
+
     fun latest(channelUrl: String): List<Video> {
         val channel = ChannelInfo.getInfo(service, channelUrl)
         val tab = channel.tabs.firstOrNull { ChannelTabs.VIDEOS in it.contentFilters }
