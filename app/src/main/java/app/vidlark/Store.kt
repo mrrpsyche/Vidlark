@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class Video(val url: String, val title: String, val channel: String, val thumb: String,
-                 val info: String = "", val time: Long = 0)
+                 val info: String = "", val time: Long = 0, val length: String = "")
 
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("vidlark", Context.MODE_PRIVATE)
@@ -29,7 +29,7 @@ class Store(context: Context) {
         val array = JSONArray(prefs.getString(key, "[]"))
         return List(array.length()) {
             val o = array.getJSONObject(it)
-            Video(o.getString("u"), o.getString("t"), o.getString("c"), o.getString("i"), o.optString("n"))
+            Video(o.getString("u"), o.getString("t"), o.getString("c"), o.getString("i"), o.optString("n"), length = o.optString("l"))
         }
     }
 
@@ -37,15 +37,24 @@ class Store(context: Context) {
         val array = JSONArray()
         items.forEach {
             array.put(JSONObject().put("u", it.url).put("t", it.title)
-                .put("c", it.channel).put("i", it.thumb).put("n", it.info))
+                .put("c", it.channel).put("i", it.thumb).put("n", it.info).put("l", it.length))
         }
         prefs.edit().putString(key, array.toString()).apply()
     }
 
     fun add(key: String, v: Video) =
-        save(key, (listOf(v) + list(key).filter { it.url != v.url }).take(100))
+        save(key, (listOf(v) + list(key).filter { it.url != v.url }).take(if (key == "subs") 5000 else 100))
 
     fun remove(key: String, url: String) = save(key, list(key).filter { it.url != url })
+
+    fun addSubs(found: List<Video>): Int {
+        val old = list("subs")
+        val known = old.map { it.url.substringAfterLast('/') }.toSet()
+        val fresh = found.distinctBy { it.url.substringAfterLast('/') }
+            .filter { it.url.substringAfterLast('/') !in known }
+        save("subs", old + fresh)
+        return fresh.size
+    }
 
     fun setThumb(url: String, thumb: String) =
         save("subs", list("subs").map { if (it.url == url) it.copy(thumb = thumb) else it })

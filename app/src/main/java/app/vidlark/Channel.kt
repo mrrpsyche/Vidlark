@@ -81,9 +81,9 @@ private fun Content(store: Store, url: String, info: ChannelInfo, open: (Video) 
                 AsyncImage(it, null, Modifier.fillMaxWidth().height(100.dp),
                     contentScale = ContentScale.Crop)
             }
-            Card(Modifier.fillMaxWidth().padding(12.dp), shape = MaterialTheme.shapes.extraLarge) {
+            Box(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage(avatar, null, Modifier.size(72.dp).clip(CircleShape))
+                    AsyncImage(avatar, null, Modifier.size(84.dp).clip(CircleShape))
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(info.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
                         if (info.subscriberCount >= 0) Text("${short(info.subscriberCount)} subscribers",

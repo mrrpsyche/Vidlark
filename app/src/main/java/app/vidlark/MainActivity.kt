@@ -1,5 +1,7 @@
 package app.vidlark
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -50,7 +52,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val clear = android.graphics.Color.TRANSPARENT
-        enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(clear, clear))
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(clear))
         val store = Store(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF90CAF9))) {
@@ -93,12 +95,11 @@ private fun App(store: Store) {
         is PlaylistPage -> Playlist(store, page.url, page.name, open) { back() }
         is WatchPage -> {}
         SearchPage -> Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
-            TopBar("Search", { back() })
             Search(store, typed, query, { typed = it }, {
                 typed = it
                 query = it
                 store.addSearch(it)
-            }, open)
+            }, { back() }, open)
         }
         SettingsPage -> Settings(store) { back() }
         null -> Scaffold(
@@ -180,7 +181,7 @@ fun Status(error: String?) {
 
 @Composable
 fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
-                   submit: (String) -> Unit, open: (Video) -> Unit) {
+                   submit: (String) -> Unit, back: () -> Unit, open: (Video) -> Unit) {
     val focus = LocalFocusManager.current
     val keyboard = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (query.isEmpty()) keyboard.requestFocus() }
@@ -189,13 +190,18 @@ fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
         focus.clearFocus()
         submit(text.trim())
     }
-    OutlinedTextField(typed, type, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(keyboard), singleLine = true,
-        label = { Text("Search videos") },
-        trailingIcon = {
-            if (typed.isNotEmpty()) IconButton({ type("") }) { Icon(Icons.Default.Close, "Clear") }
-        },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { go(typed) }))
+    Row(Modifier.statusBarsPadding().padding(end = 12.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        IconButton(back) { Icon(Icons.Default.ArrowBack, "Back") }
+        OutlinedTextField(typed, type, Modifier.weight(1f).focusRequester(keyboard),
+            singleLine = true, shape = CircleShape,
+            placeholder = { Text("Search videos") },
+            trailingIcon = {
+                if (typed.isNotEmpty()) IconButton({ type("") }) { Icon(Icons.Default.Close, "Clear") }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { go(typed) }))
+    }
 
     if (query.isNotEmpty() && typed.trim() == query) {
         val result = load(query) { Youtube.search(query) }
@@ -232,7 +238,12 @@ fun Subs(store: Store, open: (Video) -> Unit) {
     }
     val key = "subs" + subs.joinToString { it.url }
     val feed = load(key, true) {
-        val results = subs.map { runCatching { Youtube.latest(it.url) } }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+        val results = try {
+            pool.invokeAll(subs.map { c ->
+                java.util.concurrent.Callable { runCatching { Youtube.latest(c.url) } }
+            }).map { it.get() }
+        } finally { pool.shutdown() }
         if (results.all { it.isFailure }) throw Exception(results.first().exceptionOrNull())
         results.flatMap { it.getOrDefault(emptyList()) }.sortedByDescending { it.time }
     }
@@ -307,6 +318,20 @@ fun Library(store: Store, open: (Video) -> Unit, channel: (String) -> Unit) {
 @Composable
 fun Settings(store: Store, back: () -> Unit) {
     var message by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            message = "Importing…"
+            message = withContext(Dispatchers.IO) {
+                runCatching {
+                    val found = readSubscriptions(context, uri)
+                    if (found.isEmpty()) "No YouTube subscriptions found in this file"
+                    else store.addSubs(found).let { "Imported $it, skipped ${found.size - it}" }
+                }.getOrElse { "Couldn't read this file" }
+            }
+        }
+    }
     @Composable
     fun action(title: String, run: () -> Unit) =
         ListItem({ Text(title) }, Modifier.clickable { run(); message = "Done: $title" })
@@ -323,6 +348,8 @@ fun Settings(store: Store, back: () -> Unit) {
             }
         }
         Text("Data", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
+        ListItem({ Text("Import subscriptions (ZIP or CSV)") },
+            Modifier.clickable { picker.launch(arrayOf("*/*")) })
         action("Clear watch history") { store.clear("history") }
         action("Clear search history") { store.saveSearches(emptyList()) }
         Text("About", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
@@ -349,11 +376,6 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             bars.show(WindowInsetsCompat.Type.systemBars())
         }
-    }
-    DisposableEffect(Unit) {
-        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-        bars.isAppearanceLightStatusBars = false
-        onDispose { bars.isAppearanceLightStatusBars = true }
     }
     BackHandler(full) { full = false }
     LaunchedEffect(Unit) { store.add("history", video) }
@@ -403,25 +425,30 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                             maxLines = if (expanded) Int.MAX_VALUE else 2,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium)
-                        Row(Modifier.clickable(enabled = channel.isNotEmpty()) { openChannel(channel) }
-                            .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            AsyncImage(avatar, null, Modifier.size(40.dp).clip(CircleShape),
-                                contentScale = ContentScale.Crop)
-                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                Text(video.channel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val views = if (info.viewCount >= 0) "${short(info.viewCount)} views" else ""
-                                Text(listOf(views, info.textualUploadDate ?: "")
-                                    .filter { it.isNotEmpty() }.joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall)
+                        val views = if (info.viewCount >= 0) "${short(info.viewCount)} views" else ""
+                        Text(listOf(views, info.textualUploadDate ?: "")
+                            .filter { it.isNotEmpty() }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall)
+                        Card(Modifier.fillMaxWidth().padding(top = 10.dp),
+                            shape = MaterialTheme.shapes.extraLarge) {
+                            Row(Modifier.clickable(enabled = channel.isNotEmpty()) { openChannel(channel) }
+                                .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AsyncImage(avatar, null, Modifier.size(44.dp).clip(CircleShape),
+                                    contentScale = ContentScale.Crop)
+                                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                    Text(video.channel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (info.uploaderSubscriberCount >= 0) Text(
+                                        "${short(info.uploaderSubscriberCount)} subscribers",
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                val toggle = {
+                                    if (subscribed) store.remove("subs", channel)
+                                    else store.add("subs", Video(channel, video.channel, video.channel, avatar))
+                                    subscribed = !subscribed
+                                }
+                                if (subscribed) OutlinedButton(toggle) { Text("Unsubs") }
+                                else Button(toggle, enabled = channel.isNotEmpty()) { Text("Subs") }
                             }
-                            val toggle = {
-                                if (subscribed) store.remove("subs", channel)
-                                else store.add("subs", Video(channel, video.channel, video.channel, avatar))
-                                subscribed = !subscribed
-                            }
-                            if (subscribed) OutlinedButton(toggle) { Text("Unsubs") }
-                            else Button(toggle, enabled = channel.isNotEmpty()) { Text("Subs") }
                         }
                         Text("Up next", Modifier.padding(top = 12.dp))
                     }

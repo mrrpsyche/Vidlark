@@ -65,6 +65,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 toggleFull: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
+    var speed by remember { mutableFloatStateOf(1f) }
     var quality by remember { mutableIntStateOf(max) }
     var controls by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf("") }
@@ -97,7 +98,10 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 setShowNextButton(false)
                 setShowPreviousButton(false)
-                setFullscreenButtonClickListener { onFull() }
+                findViewById<android.view.View>(androidx.media3.ui.R.id.exo_settings)?.let {
+                    it.layoutParams = it.layoutParams.apply { width = 0; height = 0 }
+                    it.setPadding(0, 0, 0, 0)
+                }
                 setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
                     controls = it == android.view.View.VISIBLE
                 })
@@ -129,8 +133,11 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                             dragging = true
                             drag(dy)
                         }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
-                            release(dy * 1000 / (e.eventTime - startTime).coerceAtLeast(1))
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            val far = 60 * resources.displayMetrics.density
+                            if (dragging) release(dy * 1000 / (e.eventTime - startTime).coerceAtLeast(1))
+                            else if (e.actionMasked == MotionEvent.ACTION_UP &&
+                                (if (isFull) dy > far else dy < -far)) onFull()
                         }
                     }
                     true
@@ -146,7 +153,11 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                     "main" -> {
                         item("Audio language") { menu = "audio" }
                         item("Resolution (${quality}p)") { menu = "video" }
+                        item("Speed (${speed}x)") { menu = "speed" }
                         item("Share") { menu = ""; share(context, info.url) }
+                    }
+                    "speed" -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach {
+                        item("${it}x") { speed = it; player.setPlaybackSpeed(it); menu = "" }
                     }
                     "video" -> videos(info).map { height(it.getResolution()) }.distinct().forEach {
                         item("${it}p") { quality = it; menu = "" }

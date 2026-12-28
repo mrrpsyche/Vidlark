@@ -1,4 +1,5 @@
 package app.vidlark
+import androidx.compose.foundation.background
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -32,7 +33,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 @Composable
 fun TopBar(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Surface(color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp).heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (back != null) IconButton(back) { Icon(Icons.Default.ArrowBack, "Back") }
@@ -54,7 +55,15 @@ fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, hide: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     Row(Modifier.fillMaxWidth().clickable { open(v) }.padding(start = 12.dp, top = 3.dp, bottom = 3.dp)) {
-        AsyncImage(v.thumb, null, Modifier.width(140.dp).aspectRatio(16f / 9f))
+        Box(Modifier.width(140.dp).aspectRatio(16f / 9f)) {
+            AsyncImage(v.thumb, null, Modifier.fillMaxSize())
+            if (v.length.isNotEmpty()) Text(v.length,
+                Modifier.align(Alignment.BottomStart).padding(3.dp)
+                    .background(androidx.compose.ui.graphics.Color(0xCC000000))
+                    .padding(horizontal = 4.dp),
+                color = androidx.compose.ui.graphics.Color.White,
+                style = MaterialTheme.typography.labelSmall)
+        }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(v.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(v.channel, style = MaterialTheme.typography.bodySmall, maxLines = 1)
