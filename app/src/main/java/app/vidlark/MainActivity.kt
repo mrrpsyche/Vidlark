@@ -1,5 +1,7 @@
 package app.vidlark
 import android.os.Bundle
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -83,33 +85,69 @@ private fun App(store: Store) {
                 }
             },
             bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(tab == 0, { tab = 0 },
-                        { Icon(Icons.Default.Home, null) }, label = { Text("Home") })
-                    NavigationBarItem(tab == 1, { tab = 1 },
-                        { Icon(painterResource(R.drawable.ic_folder), null) },
-                        label = { Text("Library") })
+                Surface(tonalElevation = 3.dp) {
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding().height(52.dp)) {
+                        Tab("Home", tab == 0, { tab = 0 }) { Icon(Icons.Default.Home, null) }
+                        Tab("Library", tab == 1, { tab = 1 }) {
+                            Icon(painterResource(R.drawable.ic_folder), null)
+                        }
+                    }
                 }
             }
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
                 if (tab == 1) Library(store, open)
                 else {
-                    Row(Modifier.padding(horizontal = 12.dp),
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("All", "Tech", "Music").forEach {
+                        listOf("All", "Subs", "Music", "Gaming", "Tech", "News", "Movies",
+                            "Sports", "Learning").forEach {
                             FilterChip(chip == it, { chip = it }, { Text(it) })
                         }
                     }
-                    if (chip == "All") Home(store, open)
-                    else {
-                        val result = load(chip) { Youtube.search(chip) }
-                        result.data?.let { Videos(store, it, open) } ?: Status(result.error)
+                    when (chip) {
+                        "Subs" -> Home(store, open)
+                        "All" -> Mixed(store, open)
+                        else -> key(chip) {
+                            val result = load(chip) { Youtube.search(chip) }
+                            result.data?.let { Videos(store, it, open) } ?: Status(result.error)
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun RowScope.Tab(name: String, selected: Boolean, click: () -> Unit,
+                         icon: @Composable () -> Unit) {
+    val color = if (selected) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.weight(1f).fillMaxHeight().clickable(onClick = click),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        CompositionLocalProvider(LocalContentColor provides color) {
+            icon()
+            Text(name, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+// All: subscriptions and recent searches, mixed.
+@Composable
+fun Mixed(store: Store, open: (Video) -> Unit) {
+    val hidden = store.list("hidden").map { it.url }.toSet()
+    val feed = load("mixed") {
+        val topics = store.searches().take(3).ifEmpty { listOf("popular videos") }
+        val results = topics.map { runCatching { Youtube.search(it).take(10) } } +
+            store.list("subs").take(5).map { runCatching { Youtube.latest(it.url).take(5) } }
+        if (results.all { it.isFailure }) throw Exception(results.first().exceptionOrNull())
+        val lists = results.map { it.getOrDefault(emptyList()) }
+        (0 until 10).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }.distinctBy { it.url }
+    }
+    feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) }
+        ?: Status(feed.error)
 }
 
 class Load<T>(val data: T? = null, val error: String? = null)
@@ -147,7 +185,7 @@ fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
         focus.clearFocus()
         submit(text.trim())
     }
-    OutlinedTextField(typed, type, Modifier.fillMaxWidth().padding(12.dp).focusRequester(keyboard), singleLine = true,
+    OutlinedTextField(typed, type, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).focusRequester(keyboard), singleLine = true,
         label = { Text("Search videos") },
         trailingIcon = {
             if (typed.isNotEmpty()) IconButton({ type("") }) { Icon(Icons.Default.Close, "Clear") }
@@ -173,8 +211,8 @@ fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
     val recent = store.searches().filter { it.contains(typed.trim(), ignoreCase = true) }
     LazyColumn(Modifier.fillMaxSize()) {
         items((recent + suggestions).distinct()) { text ->
-            ListItem({ Text(text) }, Modifier.clickable { go(text) },
-                supportingContent = if (text in recent) ({ Text("Recent") }) else null)
+            Text(text, Modifier.fillMaxWidth().clickable { go(text) }
+                .padding(horizontal = 16.dp, vertical = 10.dp))
         }
     }
 }
@@ -228,6 +266,16 @@ fun Settings(store: Store, back: () -> Unit) {
         ListItem({ Text(title) }, Modifier.clickable { run(); message = "Done: $title" })
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         TopBar("Settings", back)
+        var resolution by remember { mutableIntStateOf(store.resolution) }
+        Text("Video", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
+        Text("Maximum resolution", Modifier.padding(horizontal = 16.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(144, 240, 360, 480, 720, 1080).forEach {
+                FilterChip(resolution == it, { resolution = it; store.resolution = it },
+                    { Text("${it}p") })
+            }
+        }
         Text("Data", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
         action("Clear watch history") { store.clear("history") }
         action("Clear search history") { store.saveSearches(emptyList()) }
@@ -247,7 +295,7 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (info == null) Status(result.error)
         else {
-            VideoPlayer(info)
+            VideoPlayer(info, store.resolution)
             val channel = info.uploaderUrl ?: ""
             var subscribed by remember { mutableStateOf(store.list("subs").any { it.url == channel }) }
             var saved by remember { mutableStateOf(false) }

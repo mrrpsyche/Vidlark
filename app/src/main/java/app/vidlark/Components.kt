@@ -44,7 +44,7 @@ fun TopBar(title: String, back: (() -> Unit)? = null, actions: @Composable RowSc
 @Composable
 fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, hide: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clickable { open(v) }.padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
+    Row(Modifier.fillMaxWidth().clickable { open(v) }.padding(start = 12.dp, top = 3.dp, bottom = 3.dp)) {
         AsyncImage(v.thumb, null, Modifier.width(140.dp).aspectRatio(16f / 9f))
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(v.title, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -22,13 +22,14 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 private fun height(resolution: String) = resolution.substringBefore("p").toIntOrNull() ?: 0
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun source(info: StreamInfo): MediaSource? {
+private fun source(info: StreamInfo, max: Int): MediaSource? {
     val factory = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(AGENT))
     fun make(url: String) = factory.createMediaSource(MediaItem.fromUri(url))
 
-    val video = info.videoOnlyStreams
-        .filter { it.isUrl && it.format == MediaFormat.MPEG_4 && height(it.getResolution()) <= 720 }
-        .maxByOrNull { height(it.getResolution()) }
+    val choices = info.videoOnlyStreams
+        .filter { it.isUrl && it.format == MediaFormat.MPEG_4 }
+        .sortedBy { height(it.getResolution()) }
+    val video = choices.lastOrNull { height(it.getResolution()) <= max } ?: choices.firstOrNull()
     val audio = info.audioStreams
         .filter { it.isUrl && it.format == MediaFormat.M4A }
         .maxByOrNull { it.averageBitrate }
@@ -45,12 +46,12 @@ private fun source(info: StreamInfo): MediaSource? {
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun VideoPlayer(info: StreamInfo) {
+fun VideoPlayer(info: StreamInfo, max: Int) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val player = remember(info) {
         ExoPlayer.Builder(context).build().apply {
-            source(info)?.let { setMediaSource(it); prepare(); playWhenReady = true }
+            source(info, max)?.let { setMediaSource(it); prepare(); playWhenReady = true }
         }
     }
     DisposableEffect(player) {

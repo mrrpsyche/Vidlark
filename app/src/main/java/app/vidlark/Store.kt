@@ -10,6 +10,10 @@ data class Video(val url: String, val title: String, val channel: String, val th
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("vidlark", Context.MODE_PRIVATE)
 
+    var resolution: Int
+        get() = prefs.getInt("resolution", 720)
+        set(value) = prefs.edit().putInt("resolution", value).apply()
+
     fun searches(): List<String> {
         val a = JSONArray(prefs.getString("searches", "[]"))
         return List(a.length()) { a.getString(it) }
