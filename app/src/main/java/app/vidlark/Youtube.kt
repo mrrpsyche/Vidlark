@@ -61,6 +61,12 @@ object Youtube {
 
     fun details(url: String): StreamInfo = StreamInfo.getInfo(service, url)
 
-    private fun StreamInfoItem.toVideo() =
-        Video(url, name, uploaderName ?: "", thumbnails.lastOrNull()?.url ?: "")
+}
+
+fun StreamInfoItem.toVideo(): Video {
+    val length = if (duration > 0) android.text.format.DateUtils.formatElapsedTime(duration) else ""
+    val views = if (viewCount >= 0) "$viewCount views" else ""
+    val details = listOf(length, views, textualUploadDate ?: "")
+        .filter { it.isNotEmpty() }.joinToString(" · ")
+    return Video(url, name, uploaderName ?: "", thumbnails.lastOrNull()?.url ?: "", details)
 }

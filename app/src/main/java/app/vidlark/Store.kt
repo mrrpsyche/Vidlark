@@ -4,7 +4,8 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Video(val url: String, val title: String, val channel: String, val thumb: String)
+data class Video(val url: String, val title: String, val channel: String, val thumb: String,
+                 val info: String = "")
 
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("vidlark", Context.MODE_PRIVATE)
@@ -23,7 +24,7 @@ class Store(context: Context) {
         val array = JSONArray(prefs.getString(key, "[]"))
         return List(array.length()) {
             val o = array.getJSONObject(it)
-            Video(o.getString("u"), o.getString("t"), o.getString("c"), o.getString("i"))
+            Video(o.getString("u"), o.getString("t"), o.getString("c"), o.getString("i"), o.optString("n"))
         }
     }
 
@@ -31,7 +32,7 @@ class Store(context: Context) {
         val array = JSONArray()
         items.forEach {
             array.put(JSONObject().put("u", it.url).put("t", it.title)
-                .put("c", it.channel).put("i", it.thumb))
+                .put("c", it.channel).put("i", it.thumb).put("n", it.info))
         }
         prefs.edit().putString(key, array.toString()).apply()
     }
