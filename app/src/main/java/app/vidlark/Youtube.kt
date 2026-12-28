@@ -65,8 +65,23 @@ object Youtube {
 
 fun StreamInfoItem.toVideo(): Video {
     val length = if (duration > 0) android.text.format.DateUtils.formatElapsedTime(duration) else ""
-    val views = if (viewCount >= 0) "$viewCount views" else ""
+    val views = if (viewCount >= 0) "${short(viewCount)} views" else ""
     val details = listOf(length, views, textualUploadDate ?: "")
         .filter { it.isNotEmpty() }.joinToString(" · ")
-    return Video(url, name, uploaderName ?: "", thumbnails.lastOrNull()?.url ?: "", details)
+    return Video(url, name, uploaderName ?: "", thumbnails.lastOrNull()?.url ?: "", details,
+        uploadDate?.instant?.epochSecond ?: 0)
+}
+
+fun short(n: Long): String {
+    fun cut(unit: Long, letter: String): String {
+        val tenths = n * 10 / unit
+        return if (tenths >= 100 || tenths % 10 == 0L) "${tenths / 10}$letter"
+        else "${tenths / 10}.${tenths % 10}$letter"
+    }
+    return when {
+        n >= 1_000_000_000 -> cut(1_000_000_000, "B")
+        n >= 1_000_000 -> cut(1_000_000, "M")
+        n >= 1_000 -> cut(1_000, "K")
+        else -> "$n"
+    }
 }

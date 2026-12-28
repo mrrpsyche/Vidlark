@@ -1,5 +1,8 @@
 package app.vidlark
 import android.os.Bundle
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.activity.ComponentActivity
@@ -53,7 +56,7 @@ private data class WatchPage(val video: Video) : Page
 private fun App(store: Store) {
     val pages = remember { mutableStateListOf<Page>() }
     var tab by remember { mutableIntStateOf(0) }
-    var chip by remember { mutableStateOf("All") }
+    var chip by remember { mutableStateOf("Nightfall") }
     var typed by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     val open: (Video) -> Unit = { pages.add(WatchPage(it)) }
@@ -85,77 +88,33 @@ private fun App(store: Store) {
                 }
             },
             bottomBar = {
-                Surface(tonalElevation = 3.dp) {
-                    Row(Modifier.fillMaxWidth().navigationBarsPadding().height(52.dp)) {
-                        Tab("Home", tab == 0, { tab = 0 }) { Icon(Icons.Default.Home, null) }
-                        Tab("Library", tab == 1, { tab = 1 }) {
-                            Icon(painterResource(R.drawable.ic_folder), null)
-                        }
-                    }
-                }
+                Capsule(tab) { tab = it }
             }
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
                 if (tab == 1) Library(store, open)
                 else {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                    Row(Modifier.padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("All", "Subs", "Music", "Gaming", "Tech", "News", "Movies",
-                            "Sports", "Learning").forEach {
+                        listOf("Nightfall", "Subs").forEach {
                             FilterChip(chip == it, { chip = it }, { Text(it) })
                         }
                     }
-                    when (chip) {
-                        "Subs" -> Home(store, open)
-                        "All" -> Mixed(store, open)
-                        else -> key(chip) {
-                            val result = load(chip) { Youtube.search(chip) }
-                            result.data?.let { Videos(store, it, open) } ?: Status(result.error)
-                        }
-                    }
+                    if (chip == "Subs") Subs(store, open) else Nightfall(store, open)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun RowScope.Tab(name: String, selected: Boolean, click: () -> Unit,
-                         icon: @Composable () -> Unit) {
-    val color = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.weight(1f).fillMaxHeight().clickable(onClick = click),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center) {
-        CompositionLocalProvider(LocalContentColor provides color) {
-            icon()
-            Text(name, style = MaterialTheme.typography.labelSmall)
-        }
-    }
-}
-
-// All: subscriptions and recent searches, mixed.
-@Composable
-fun Mixed(store: Store, open: (Video) -> Unit) {
-    val hidden = store.list("hidden").map { it.url }.toSet()
-    val feed = load("mixed") {
-        val topics = store.searches().take(3).ifEmpty { listOf("popular videos") }
-        val results = topics.map { runCatching { Youtube.search(it).take(10) } } +
-            store.list("subs").take(5).map { runCatching { Youtube.latest(it.url).take(5) } }
-        if (results.all { it.isFailure }) throw Exception(results.first().exceptionOrNull())
-        val lists = results.map { it.getOrDefault(emptyList()) }
-        (0 until 10).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }.distinctBy { it.url }
-    }
-    feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) }
-        ?: Status(feed.error)
-}
-
 class Load<T>(val data: T? = null, val error: String? = null)
+
+private var attempt by mutableIntStateOf(0)
 
 @Composable
 fun <T> load(key: Any, block: () -> T): Load<T> {
-    var state by remember(key) { mutableStateOf(Load<T>()) }
-    LaunchedEffect(key) {
+    var state by remember(key, attempt) { mutableStateOf(Load<T>()) }
+    LaunchedEffect(key, attempt) {
         state = withContext(Dispatchers.IO) {
             try { Load(block()) } catch (e: Exception) { Load(error = e.toString()) }
         }
@@ -165,12 +124,11 @@ fun <T> load(key: Any, block: () -> T): Load<T> {
 
 @Composable
 fun Status(error: String?) {
-    Column(Modifier.padding(16.dp)) {
-        if (error == null) CircularProgressIndicator()
-        else {
-            Text("Something failed. Check your internet, or update Vidlark.")
-            Text(error, style = MaterialTheme.typography.bodySmall)
-        }
+    if (error == null) Skeleton()
+    else Column(Modifier.padding(16.dp)) {
+        Text("Something failed. Check your internet, or update Vidlark.")
+        Text(error, style = MaterialTheme.typography.bodySmall)
+        Button({ attempt++ }) { Text("Retry") }
     }
 }
 
@@ -219,24 +177,54 @@ fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
 
 // Home: subscriptions, with channels you watch most ranked first.
 @Composable
-fun Home(store: Store, open: (Video) -> Unit) {
+fun Subs(store: Store, open: (Video) -> Unit) {
     val subs = remember { store.list("subs") }
     val hidden = store.list("hidden").map { it.url }.toSet()
     if (subs.isEmpty()) {
-        Text("Search for a video and tap Subscribe to fill your Home.", Modifier.padding(16.dp))
+        Text("Search for a video and tap Subs to fill this list.", Modifier.padding(16.dp))
         return
     }
-    val feed = load("all") {
-        val history = store.list("history")
-        val watched = history.map { it.url }.toSet()
-        val score = history.groupingBy { it.channel }.eachCount()
+    val feed = load("subs") {
         val results = subs.map { runCatching { Youtube.latest(it.url) } }
         if (results.all { it.isFailure }) throw Exception(results.first().exceptionOrNull())
-        results.flatMap { it.getOrDefault(emptyList()) }
-            .sortedWith(compareBy<Video> { it.url in watched }
-                .thenByDescending { score[it.channel] ?: 0 })
+        results.flatMap { it.getOrDefault(emptyList()) }.sortedByDescending { it.time }
     }
-    feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) } ?: Status(feed.error)
+    feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) }
+        ?: Status(feed.error)
+}
+
+// Nightfall: simple on-device scoring from history and searches.
+@Composable
+fun Nightfall(store: Store, open: (Video) -> Unit) {
+    val hidden = store.list("hidden").map { it.url }.toSet()
+    val history = remember { store.list("history") }
+    val searches = remember { store.searches() }
+    if (history.isEmpty() && searches.isEmpty()) {
+        Text("Search and watch something to start Nightfall.", Modifier.padding(16.dp))
+        return
+    }
+    val feed = load("nightfall") {
+        val liked = history.take(30).groupingBy { it.channel }.eachCount()
+        val words = (searches.take(8) + history.take(8).map { it.title })
+            .flatMap { it.lowercase().split(" ") }.filter { it.length > 3 }.toSet()
+        val queries = (searches.take(3) + liked.entries.sortedByDescending { it.value }
+            .take(3).map { it.key }).distinct()
+        val results = queries.map { runCatching { Youtube.search(it) } } +
+            store.list("subs").take(4).map { runCatching { Youtube.latest(it.url) } }
+        if (results.isNotEmpty() && results.all { it.isFailure })
+            throw Exception(results.first().exceptionOrNull())
+        val watched = history.map { it.url }.toSet()
+        results.flatMap { it.getOrDefault(emptyList()) }
+            .distinctBy { it.url }.filter { it.url !in watched }
+            .sortedByDescending { v ->
+                (liked[v.channel] ?: 0).coerceAtMost(5) * 2 +
+                    words.count { it in v.title.lowercase() }
+            }
+            .groupBy { it.channel }.values.flatMap { it.take(3).withIndex() }
+            .sortedBy { it.index }.map { it.value }
+    }
+    feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) }
+        ?: Status(feed.error)
 }
 
 @Composable
@@ -252,7 +240,7 @@ fun Library(store: Store, open: (Video) -> Unit) {
     if (key == "subs") LazyColumn {
         items(items) { c ->
             ListItem({ Text(c.title) }, trailingContent = {
-                TextButton({ store.remove("subs", c.url); version++ }) { Text("Unsubscribe") }
+                TextButton({ store.remove("subs", c.url); version++ }) { Text("Unsubs") }
             })
         }
     } else Videos(store, items, open)
@@ -293,32 +281,53 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit) {
     val result = load<StreamInfo>(video.url) { Youtube.details(video.url) }
     val info = result.data
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (info == null) Status(result.error)
+        if (info == null) {
+            if (result.error == null) {
+                AsyncImage(video.thumb, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            }
+            Status(result.error)
+        }
         else {
             VideoPlayer(info, store.resolution)
             val channel = info.uploaderUrl ?: ""
             var subscribed by remember { mutableStateOf(store.list("subs").any { it.url == channel }) }
             var saved by remember { mutableStateOf(false) }
+            var expanded by remember { mutableStateOf(false) }
+            val avatar = info.uploaderAvatars.lastOrNull()?.url ?: ""
+            val hidden = remember { store.list("hidden").map { it.url }.toSet() }
             val next = remember(info) {
                 info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() }
+                    .distinctBy { it.url }.filter { it.url != video.url && it.url !in hidden }
             }
             var removed by remember { mutableStateOf(emptySet<String>()) }
             LazyColumn {
                 item {
                     Column(Modifier.padding(12.dp)) {
-                        Text(video.title, style = MaterialTheme.typography.titleMedium)
-                        Text(video.channel, style = MaterialTheme.typography.bodySmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button({
+                        Text(video.title, Modifier.clickable { expanded = !expanded },
+                            maxLines = if (expanded) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium)
+                        Row(Modifier.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            AsyncImage(avatar, null, Modifier.size(40.dp).clip(CircleShape),
+                                contentScale = ContentScale.Crop)
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                Text(video.channel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val views = if (info.viewCount >= 0) "${short(info.viewCount)} views" else ""
+                                Text(listOf(views, info.textualUploadDate ?: "")
+                                    .filter { it.isNotEmpty() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            val toggle = {
                                 if (subscribed) store.remove("subs", channel)
-                                else store.add("subs", Video(channel, video.channel, video.channel, ""))
+                                else store.add("subs", Video(channel, video.channel, video.channel, avatar))
                                 subscribed = !subscribed
-                            }, enabled = channel.isNotEmpty()) {
-                                Text(if (subscribed) "Unsubscribe" else "Subscribe")
                             }
-                            OutlinedButton({ store.add("later", video); saved = true }) {
-                                Text(if (saved) "Saved" else "Watch later")
-                            }
+                            if (subscribed) OutlinedButton(toggle) { Text("Unsubs") }
+                            else Button(toggle, enabled = channel.isNotEmpty()) { Text("Subs") }
+                        }
+                        OutlinedButton({ store.add("later", video); saved = true }) {
+                            Text(if (saved) "Saved" else "Watch later")
                         }
                         Text("Up next", Modifier.padding(top = 12.dp))
                     }

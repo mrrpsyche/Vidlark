@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class Video(val url: String, val title: String, val channel: String, val thumb: String,
-                 val info: String = "")
+                 val info: String = "", val time: Long = 0)
 
 class Store(context: Context) {
     private val prefs = context.getSharedPreferences("vidlark", Context.MODE_PRIVATE)
