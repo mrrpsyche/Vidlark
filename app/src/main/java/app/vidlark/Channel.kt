@@ -89,7 +89,7 @@ fun Channel(store: Store, url: String, open: (Video) -> Unit, back: () -> Unit) 
                     scope.launch {
                         runCatching {
                             withContext(Dispatchers.IO) {
-                                ChannelTabInfo.getMoreItems(ServiceList.YouTube, data.tab, next)
+                                ChannelTabInfo.getMoreItems(ServiceList.YouTube, data.tab, next!!)
                             }
                         }.onSuccess { page ->
                             videos = (videos + page.items.filterIsInstance<StreamInfoItem>()
