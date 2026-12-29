@@ -64,15 +64,15 @@ fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
             if (typed.isNotEmpty()) IconButton({ type("") }) { Icon(Icons.Default.Close, "Clear") }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Filter") }
-                DropdownMenu(menu, { menu = false }) {
-                    listOf("videos" to "Videos", "channels" to "Channels",
-                        "playlists" to "Playlists").forEach { (key, name) ->
-                        DropdownMenuItem({ Text(name) }, { filter = key; menu = false },
-                            trailingIcon = { if (filter == key) Icon(Icons.Default.Check, null) })
-                    }
-                    DropdownMenuItem({ Text("Clear search history") },
-                        { store.saveSearches(emptyList()); cleared++; menu = false })
-                }
+                MorphMenu(menu, { menu = false }, listOf(
+                    Triple("videos", "Videos", Icons.Default.PlayArrow),
+                    Triple("channels", "Channels", Icons.Default.Person),
+                    Triple("playlists", "Playlists", Icons.Default.List)
+                ).map { (key, name, icon) ->
+                    Action(name, if (filter == key) "Selected" else "Search for " + name.lowercase(), icon) {
+                        filter = key; menu = false }
+                } + Action("Clear history", "Forget your searches", Icons.Default.Delete) {
+                    store.saveSearches(emptyList()); cleared++; menu = false })
             }
         }
     }

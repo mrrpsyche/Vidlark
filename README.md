@@ -18,7 +18,7 @@ A light, simple, dark-themed YouTube client for Android.
 - Choose audio language, resolution and speed
 - Resume where you left off, with a progress line
 - Video description panel
-- Automatic retry, with YouTube's official player as a backup
+- Automatic retry when a video fails
 - Channel pages: Videos, Shorts, Playlists, Live, Albums, About
 - Library: History, Watch later and Channels, with multi-select delete
 - Backup and restore; import subscriptions from NewPipe or Google Takeout (ZIP, CSV, JSON)

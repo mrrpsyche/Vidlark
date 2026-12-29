@@ -80,6 +80,7 @@ private data class WatchPage(val video: Video) : Page
 
 @Composable
 private fun App(store: Store) {
+    UpdatePopup(store)
     val pages = remember { mutableStateListOf<Page>() }
     var tab by remember { mutableIntStateOf(0) }
     var chip by remember { mutableStateOf("Nightfall") }
@@ -301,7 +302,7 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
     val vertical = info?.videoOnlyStreams?.firstOrNull()?.let { it.height > it.width } == true
     var seek by remember { mutableStateOf<Long?>(null) }
     var tries by remember { mutableIntStateOf(0) }
-    var official by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     DisposableEffect(full, vertical) {
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         if (full) {
@@ -322,23 +323,20 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
         alpha = 1f - part * 0.5f
     }) {
     Column(if (full) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (info == null && official) {
-            OfficialPlayer(video.url, store.resume(video.url),
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-        }
-        else if (info == null) {
-            if (result.error != null) TextButton({ official = true }) { Text("Use official player") }
+        if (info == null) {
             if (result.error == null) {
                 AsyncImage(video.thumb, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             }
             Status(result.error)
         }
         else {
-            if (official) {
-                OfficialPlayer(video.url, store.resume(video.url),
-                    Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                TextButton({ official = false; tries = 0; refresh(video.url) }) {
-                    Text("Try Vidlark player again")
+            if (error != null) {
+                Column(Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("Couldn't play this video")
+                    Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    Button({ error = null; tries = 0; refresh(video.url) }) { Text("Retry") }
                 }
             }
             else VideoPlayer(info, store.resolution,
@@ -346,7 +344,9 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                 full, { full = !full },
                 remember(info) { store.resume(video.url) },
                 { at, total -> store.savePosition(video.url, at, total) },
-                tries >= 2, { if (tries < 2) { tries++; refresh(video.url) } else official = true },
+                tries >= 2,
+                { code -> if (tries < 2) { tries++; refresh(video.url) } else error = code },
+                { store.resolution = it },
                 seek, { seek = null },
                 { y -> scope.launch { offset.snapTo(y.coerceAtLeast(0f)) } },
                 { speed ->

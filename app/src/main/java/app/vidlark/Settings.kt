@@ -56,6 +56,7 @@ private fun bringIn(context: Context, store: Store, uri: Uri): String {
 @Composable
 fun Settings(store: Store, back: () -> Unit) {
     var section by remember { mutableStateOf("") }
+    var release by remember { mutableStateOf<Release?>(null) }
     var message by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     val context = LocalContext.current
@@ -92,7 +93,7 @@ fun Settings(store: Store, back: () -> Unit) {
                     Card(Modifier.fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(MaterialTheme.colorScheme.primaryContainer)) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Image(painterResource(R.drawable.ic_front), null, Modifier.size(52.dp))
+                            Image(painterResource(R.drawable.ic_app), null, Modifier.size(52.dp))
                             Column(Modifier.padding(start = 14.dp)) {
                                 Text("Vidlark", style = MaterialTheme.typography.titleLarge)
                                 Text("Version " + BuildConfig.VERSION_NAME)
@@ -100,25 +101,14 @@ fun Settings(store: Store, back: () -> Unit) {
                         }
                     }
                     listOf(
-                        Triple("Playback", "Maximum resolution", Icons.Default.PlayArrow),
                         Triple("Data", "History | Subs | Watch later", Icons.Default.Delete),
                         Triple("Backup", "Export | Import", Icons.Default.Refresh),
                         Triple("Backend", "Extractor | Version", Icons.Default.Build),
+                        Triple("Update", "Check for new releases", Icons.Default.Notifications),
                         Triple("About", "Project | License | Profile", Icons.Default.Info)
                     ).forEach { (title, detail, icon) ->
                         Entry(title, detail, icon) { section = title }
                         HorizontalDivider(Modifier.padding(start = 72.dp))
-                    }
-                }
-                "Playback" -> {
-                    var resolution by remember { mutableIntStateOf(store.resolution) }
-                    Text("Maximum resolution", Modifier.padding(16.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(144, 240, 360, 480, 720, 1080).forEach {
-                            FilterChip(resolution == it, { resolution = it; store.resolution = it },
-                                { Text("${it}p") })
-                        }
                     }
                 }
                 "Data" -> listOf<Pair<String, () -> Unit>>(
@@ -136,6 +126,23 @@ fun Settings(store: Store, back: () -> Unit) {
                         Icons.Default.Refresh) { importer.launch(arrayOf("*/*")) }
                 }
                 "Backend" -> Entry("NewPipeExtractor", BuildConfig.EXTRACTOR + " · in use", Icons.Default.Check) {}
+                "Update" -> {
+                    var auto by remember { mutableStateOf(store.checkUpdates) }
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Check when the app opens", Modifier.weight(1f))
+                        Switch(auto, { auto = it; store.checkUpdates = it })
+                    }
+                    Entry("Check now", "Version " + BuildConfig.VERSION_NAME, Icons.Default.Refresh) {
+                        message = "Checking…"
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { runCatching { newerRelease() } }
+                            release = result.getOrNull()
+                            message = if (result.isFailure) "Couldn't check. Try again later."
+                                else if (release == null) "You're up to date" else ""
+                        }
+                    }
+                    release?.let { found -> ReleaseDialog(found) { release = null } }
+                }
                 "About" -> {
                     val project = "https://github.com/mrrpsyche/Vidlark"
                     Entry("Project", project, Icons.Default.Info) { links.openUri(project) }

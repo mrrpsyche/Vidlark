@@ -2,9 +2,6 @@ package app.vidlark
 
 import android.view.GestureDetector
 import android.view.MotionEvent
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,7 +27,9 @@ import androidx.media3.ui.PlayerView
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.stream.AudioTrackType
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import org.schabi.newpipe.extractor.stream.StreamInfo
 
 private fun height(resolution: String) = resolution.substringBefore("p").toIntOrNull() ?: 0
@@ -70,7 +69,7 @@ private fun source(info: StreamInfo, max: Int, language: String?, compat: Boolea
 @Composable
 fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 toggleFull: () -> Unit, start: Long, save: (Long, Long) -> Unit,
-                compat: Boolean, fail: () -> Unit, seek: Long?, sought: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
+                compat: Boolean, fail: (String) -> Unit, keep: (Int) -> Unit, seek: Long?, sought: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var speed by remember { mutableFloatStateOf(1f) }
@@ -93,7 +92,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
         val at = if (player.mediaItemCount == 0) start else player.currentPosition
         val play = player.mediaItemCount == 0 || player.playWhenReady
         val found = source(info, quality, language, compat)
-        if (found == null) fail()
+        if (found == null) fail("No playable stream")
         found?.let {
             player.setMediaSource(it, at)
             player.prepare()
@@ -108,7 +107,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 if (player.duration > 0) save(player.currentPosition, player.duration)
-                fail()
+                fail(error.errorCodeName)
             }
         }
         player.addListener(listener)
@@ -168,65 +167,34 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
             }
         }, update = { it.player = player; it.keepScreenOn = true })
         if (controls || menu.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd)) {
-            IconButton({ menu = "main" }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }
-            DropdownMenu(menu.isNotEmpty(), { menu = "" }) {
-                @Composable
-                fun item(text: String, click: () -> Unit) = DropdownMenuItem({ Text(text) }, click)
-                when (menu) {
-                    "main" -> {
-                        item("Audio language") { menu = "audio" }
-                        item("Resolution (${quality}p)") { menu = "video" }
-                        item("Speed (${speed}x)") { menu = "speed" }
-                        item("Share") { menu = ""; share(context, info.url) }
-                    }
-                    "speed" -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach {
-                        item("${it}x") { speed = it; player.setPlaybackSpeed(it); menu = "" }
-                    }
-                    "video" -> videos(info).map { height(it.getResolution()) }.distinct().forEach {
-                        item("${it}p") { quality = it; menu = "" }
-                    }
-                    "audio" -> {
-                        item("Original") { language = null; menu = "" }
-                        tracks(info).mapNotNull { it.audioTrackName }.distinct().forEach {
-                            item(it) { language = it; menu = "" }
-                        }
-                    }
-                }
+            IconButton({ menu = "main" }) {
+                Icon(painterResource(R.drawable.ic_player_settings), "Settings", Modifier.size(24.dp),
+                    tint = Color.White)
             }
+            val none = Icons.Default.PlayArrow
+            val tick = Icons.Default.Check
+            MorphMenu(menu.isNotEmpty(), { menu = "" }, when (menu) {
+                "speed" -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map {
+                    Action("${it}x", "", if (speed == it) tick else none) {
+                        speed = it; player.setPlaybackSpeed(it); menu = "" }
+                }
+                "video" -> videos(info).map { height(it.getResolution()) }.distinct().map {
+                    Action("${it}p", "", if (quality == it) tick else none) {
+                        quality = it; keep(it); menu = "" }
+                }
+                "audio" -> listOf(Action("Original", "", if (language == null) tick else none) {
+                    language = null; menu = "" }) +
+                    tracks(info).mapNotNull { it.audioTrackName }.distinct().map {
+                        Action(it, "", if (language == it) tick else none) { language = it; menu = "" }
+                    }
+                else -> listOf(
+                    Action("Audio language", "Choose the voice track", Icons.Default.Face) { menu = "audio" },
+                    Action("Resolution", "Now ${quality}p", Icons.Default.Build) { menu = "video" },
+                    Action("Speed", "Now ${speed}x", Icons.Default.Refresh) { menu = "speed" },
+                    Action("Share", "Send the video link", Icons.Default.Share) {
+                        menu = ""; share(context, info.url) })
+            })
         }
     }
 }
 
-// YouTube's own embedded player, used when the streams are refused.
-@android.annotation.SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun OfficialPlayer(url: String, start: Long, modifier: Modifier) {
-    val id = Regex("""(?:v=|/shorts/|youtu\.be/)([\w-]{11})""").find(url)?.groupValues?.get(1) ?: return
-    var web by remember { mutableStateOf<WebView?>(null) }
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_STOP) web?.onPause()
-            if (e == Lifecycle.Event.ON_START) web?.onResume()
-        }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
-    }
-    AndroidView(modifier = modifier, factory = { c ->
-        WebView(c).apply {
-            web = this
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-                    request.isForMainFrame
-            }
-            val src = "https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0&fs=0&start=${start / 1000}"
-            val page = """<body style="margin:0;background:#000"><iframe src="$src" width="100%" height="100%"
-                frameborder="0" allow="autoplay; encrypted-media"
-                referrerpolicy="strict-origin-when-cross-origin"></iframe></body>"""
-            loadDataWithBaseURL("https://app.vidlark/", page, "text/html", "utf-8", null)
-        }
-    }, onRelease = { it.destroy() })
-}

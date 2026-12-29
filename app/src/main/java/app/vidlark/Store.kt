@@ -79,6 +79,10 @@ class Store(context: Context) {
         revision++
     }
 
+    var checkUpdates: Boolean
+        get() = prefs.getBoolean("updates", true)
+        set(value) = prefs.edit().putBoolean("updates", value).apply()
+
     var resolution: Int
         get() = prefs.getInt("resolution", 720)
         set(value) = prefs.edit().putInt("resolution", value).apply()

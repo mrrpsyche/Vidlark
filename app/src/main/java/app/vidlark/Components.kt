@@ -81,11 +81,14 @@ fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, delete: (() -> Unit)
         }
         Box {
             IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem({ Text("Share") }, { menu = false; share(context, v.url) })
-                DropdownMenuItem({ Text("Watch later") }, { store.add("later", v); menu = false })
-                if (delete != null) DropdownMenuItem({ Text("Delete") }, { menu = false; delete() })
-            }
+            MorphMenu(menu, { menu = false }, listOfNotNull(
+                Action("Share", "Send the video link", Icons.Default.Share) {
+                    menu = false; share(context, v.url) },
+                Action("Watch later", "Save it for another time", Icons.Default.DateRange) {
+                    store.add("later", v); menu = false },
+                delete?.let { remove -> Action("Delete", "Remove from this list", Icons.Default.Delete) {
+                    menu = false; remove() } }
+            ))
         }
     }
 }
