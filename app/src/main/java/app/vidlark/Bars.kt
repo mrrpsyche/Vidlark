@@ -6,9 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,11 +29,8 @@ fun Capsule(tab: Int, select: (Int) -> Unit) {
                     val tint = if (tab == i) Color(0xFF0D1B2A) else Color(0xFFCCCCCC)
                     Box(Modifier.weight(1f).fillMaxHeight().clickable { select(i) },
                         contentAlignment = Alignment.Center) {
-                        if (i == 0) Icon(if (tab == 0) Icons.Filled.Home else Icons.Outlined.Home,
-                            "Home", tint = tint)
-                        else Icon(painterResource(
-                            if (tab == 1) R.drawable.ic_folder else R.drawable.ic_folder_line),
-                            "Library", tint = tint)
+                        Icon(painterResource(if (i == 0) R.drawable.ic_home else R.drawable.ic_library),
+                            if (i == 0) "Home" else "Library", Modifier.size(24.dp), tint = tint)
                     }
                 }
             }

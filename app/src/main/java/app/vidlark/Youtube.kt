@@ -48,6 +48,11 @@ object Youtube {
             .filterIsInstance<StreamInfoItem>().map { it.toVideo() }
     }
 
+    fun find(query: String, filter: String): List<org.schabi.newpipe.extractor.InfoItem> {
+        val handler = service.searchQHFactory.fromQuery(query, listOf(filter), "")
+        return SearchInfo.getInfo(service, handler).relatedItems
+    }
+
     fun suggest(query: String): List<String> =
         service.suggestionExtractor.suggestionList(query)
 

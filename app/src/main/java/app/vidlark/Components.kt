@@ -36,7 +36,7 @@ fun TopBar(title: String, back: (() -> Unit)? = null, actions: @Composable RowSc
     Surface(color = MaterialTheme.colorScheme.surface) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp).heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (back != null) IconButton(back) { Icon(Icons.Default.ArrowBack, "Back") }
+            if (back != null) IconButton(back) { Icon(Icons.Default.KeyboardArrowLeft, "Back", Modifier.size(32.dp)) }
             Text(title, Modifier.weight(1f).padding(start = 12.dp), maxLines = 1,
                 style = MaterialTheme.typography.titleLarge)
             actions()

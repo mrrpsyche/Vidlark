@@ -99,7 +99,8 @@ private fun App(store: Store) {
                 typed = it
                 query = it
                 store.addSearch(it)
-            }, { back() }, open)
+            }, { back() }, open, { pages.add(ChannelPage(it)) },
+                { url, name -> pages.add(PlaylistPage(url, name)) })
         }
         SettingsPage -> Settings(store) { back() }
         null -> Scaffold(
@@ -107,10 +108,11 @@ private fun App(store: Store) {
                 Box {
                     TopBar("Vidlark") {
                         IconButton({ typed = ""; query = ""; pages.add(SearchPage) }) {
-                            Icon(Icons.Default.Search, "Search")
+                            Icon(painterResource(R.drawable.ic_search_colour), "Search",
+                                Modifier.size(24.dp), tint = Color.Unspecified)
                         }
                         IconButton({ pages.add(SettingsPage) }) {
-                            Icon(Icons.Default.Settings, "Settings")
+                            Icon(painterResource(R.drawable.ic_gear), "Settings", Modifier.size(24.dp))
                         }
                     }
                 }
@@ -176,54 +178,6 @@ fun Status(error: String?) {
         Text("Something failed. Check your internet, or update Vidlark.")
         Text(error, style = MaterialTheme.typography.bodySmall)
         Button({ attempt++ }) { Text("Retry") }
-    }
-}
-
-@Composable
-fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
-                   submit: (String) -> Unit, back: () -> Unit, open: (Video) -> Unit) {
-    val focus = LocalFocusManager.current
-    val keyboard = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (query.isEmpty()) keyboard.requestFocus() }
-    fun go(text: String) {
-        if (text.isBlank()) return
-        focus.clearFocus()
-        submit(text.trim())
-    }
-    Row(Modifier.statusBarsPadding().padding(end = 12.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        IconButton(back) { Icon(Icons.Default.ArrowBack, "Back") }
-        OutlinedTextField(typed, type, Modifier.weight(1f).focusRequester(keyboard),
-            singleLine = true, shape = CircleShape,
-            placeholder = { Text("Search videos") },
-            trailingIcon = {
-                if (typed.isNotEmpty()) IconButton({ type("") }) { Icon(Icons.Default.Close, "Clear") }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { go(typed) }))
-    }
-
-    if (query.isNotEmpty() && typed.trim() == query) {
-        val result = load(query) { Youtube.search(query) }
-        result.data?.let { Videos(store, it, open) } ?: Status(result.error)
-        return
-    }
-    var suggestions by remember { mutableStateOf(emptyList<String>()) }
-    LaunchedEffect(typed) {
-        suggestions = emptyList()
-        if (typed.isNotBlank()) {
-            delay(300)
-            suggestions = withContext(Dispatchers.IO) {
-                runCatching { Youtube.suggest(typed) }.getOrDefault(emptyList())
-            }
-        }
-    }
-    val recent = store.searches().filter { it.contains(typed.trim(), ignoreCase = true) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items((recent + suggestions).distinct()) { text ->
-            Text(text, Modifier.fillMaxWidth().clickable { go(text) }
-                .padding(horizontal = 16.dp, vertical = 10.dp))
-        }
     }
 }
 
