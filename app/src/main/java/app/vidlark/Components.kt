@@ -1,5 +1,7 @@
 package app.vidlark
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -50,11 +52,16 @@ fun share(context: android.content.Context, url: String) {
     context.startActivity(android.content.Intent.createChooser(send, "Share"))
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, hide: () -> Unit) {
+fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, delete: (() -> Unit)? = null,
+             selected: Boolean = false, longPress: (() -> Unit)? = null) {
     var menu by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    Row(Modifier.fillMaxWidth().clickable { open(v) }.padding(start = 12.dp, top = 3.dp, bottom = 3.dp)) {
+    val done = remember(v.url, store.revision) { store.progress(v.url) }
+    Row(Modifier.fillMaxWidth()
+        .background(if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+        .combinedClickable(onClick = { open(v) }, onLongClick = longPress).padding(start = 12.dp, top = 3.dp, bottom = 3.dp)) {
         Box(Modifier.width(140.dp).aspectRatio(16f / 9f)) {
             AsyncImage(v.thumb, null, Modifier.fillMaxSize())
             if (v.length.isNotEmpty()) Text(v.length,
@@ -63,6 +70,8 @@ fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, hide: () -> Unit) {
                     .padding(horizontal = 4.dp),
                 color = androidx.compose.ui.graphics.Color.White,
                 style = MaterialTheme.typography.labelSmall)
+            if (done > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(done).height(3.dp)
+                .background(MaterialTheme.colorScheme.primary))
         }
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(v.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -75,18 +84,32 @@ fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, hide: () -> Unit) {
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem({ Text("Share") }, { menu = false; share(context, v.url) })
                 DropdownMenuItem({ Text("Watch later") }, { store.add("later", v); menu = false })
+                if (delete != null) DropdownMenuItem({ Text("Delete") }, { menu = false; delete() })
             }
         }
     }
 }
 
 @Composable
-fun Videos(store: Store, items: List<Video>, open: (Video) -> Unit) {
-    var removed by remember(items) { mutableStateOf(emptySet<String>()) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(items.filter { it.url !in removed }) { v ->
-            VideoRow(store, v, open) { removed = removed + v.url }
+fun Videos(store: Store, items: List<Video>, open: (Video) -> Unit, from: String? = null) {
+    var picked by remember(from) { mutableStateOf(emptySet<String>()) }
+    val selecting = picked.isNotEmpty()
+    fun toggle(url: String) { picked = if (url in picked) picked - url else picked + url }
+    BackHandler(selecting) { picked = emptySet() }
+    Column(Modifier.fillMaxSize()) {
+        if (selecting && from != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ picked = emptySet() }) { Icon(Icons.Default.Close, "Cancel") }
+            Text("${picked.size} selected", Modifier.weight(1f))
+            TextButton({ picked = items.map { it.url }.toSet() }) { Text("Select all") }
+            TextButton({ store.removeAll(from, picked); picked = emptySet() }) { Text("Delete") }
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(items) { v ->
+                VideoRow(store, v, { if (selecting) toggle(v.url) else open(v) },
+                    delete = from?.let { key -> { store.remove(key, v.url) } },
+                    selected = v.url in picked,
+                    longPress = if (from != null) ({ toggle(v.url) }) else null)
+            }
         }
     }
 }
-

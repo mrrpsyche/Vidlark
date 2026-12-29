@@ -47,7 +47,7 @@ fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
         submit(text.trim())
     }
 
-    Surface(Modifier.statusBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
+    Surface(Modifier.statusBarsPadding().padding(start = 10.dp, end = 10.dp, top = 16.dp, bottom = 6.dp),
         shape = CircleShape, color = MaterialTheme.colorScheme.surfaceVariant) {
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(back) { Icon(Icons.Default.KeyboardArrowLeft, "Back", Modifier.size(32.dp)) }

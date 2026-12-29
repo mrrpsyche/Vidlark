@@ -52,21 +52,22 @@ fun Channel(store: Store, url: String, open: (Video) -> Unit,
         Youtube.hashCode()
         ChannelInfo.getInfo(ServiceList.YouTube, url)
     }
+    val picked = remember(url) { mutableStateOf("") }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar("Channel", back) {
             IconButton({ share(context, url) }) { Icon(painterResource(R.drawable.ic_share), "Share") }
         }
         val info = result.data
         if (info == null) Status(result.error)
-        else Pull(url) { Content(store, url, info, open, playlist) }
+        else Pull(url) { Content(store, url, info, picked, open, playlist) }
     }
 }
 
 @Composable
-private fun Content(store: Store, url: String, info: ChannelInfo, open: (Video) -> Unit,
+private fun Content(store: Store, url: String, info: ChannelInfo, picked: MutableState<String>, open: (Video) -> Unit,
                     playlist: (String, String) -> Unit) {
     val chips = labels.filter { (filter, _) -> info.tabs.any { filter in it.contentFilters } }
-    var chip by remember { mutableStateOf(chips.firstOrNull()?.first ?: "about") }
+    val chip = picked.value.ifEmpty { chips.firstOrNull()?.first ?: "about" }
     var subscribed by remember { mutableStateOf(store.list("subs").any { it.url == url }) }
     val result = load("$url#$chip", true) { feed(info, chip) }
     val data = result.data
@@ -101,7 +102,7 @@ private fun Content(store: Store, url: String, info: ChannelInfo, open: (Video) 
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (chips + ("about" to "About")).forEach { (key, name) ->
-                    FilterChip(chip == key, { chip = key }, { Text(name) })
+                    FilterChip(chip == key, { picked.value = key }, { Text(name) })
                 }
             }
         }
@@ -111,7 +112,7 @@ private fun Content(store: Store, url: String, info: ChannelInfo, open: (Video) 
         else {
             items(data.items + extra) { entry ->
                 when (entry) {
-                    is StreamInfoItem -> VideoRow(store, entry.toVideo().copy(channel = info.name), open) {}
+                    is StreamInfoItem -> VideoRow(store, entry.toVideo().copy(channel = info.name), open)
                     is PlaylistInfoItem -> ListItem({ Text(entry.name) },
                         Modifier.clickable { playlist(entry.url, entry.name) },
                         supportingContent = {

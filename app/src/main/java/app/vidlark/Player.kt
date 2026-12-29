@@ -15,6 +15,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import kotlinx.coroutines.delay
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -30,7 +33,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 private fun height(resolution: String) = resolution.substringBefore("p").toIntOrNull() ?: 0
 
 private fun videos(info: StreamInfo) = info.videoOnlyStreams
-    .filter { it.isUrl && it.format == MediaFormat.MPEG_4 }
+    .filter { it.isUrl && it.format == MediaFormat.MPEG_4 && !it.codec.orEmpty().startsWith("av01") }
     .sortedBy { height(it.getResolution()) }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -62,7 +65,8 @@ private fun source(info: StreamInfo, max: Int, language: String?): MediaSource? 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
-                toggleFull: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
+                toggleFull: () -> Unit, start: Long, save: (Long, Long) -> Unit,
+                retry: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var speed by remember { mutableFloatStateOf(1f) }
@@ -76,10 +80,18 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
         ExoPlayer.Builder(context)
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
     }
+    var failed by remember(player) { mutableStateOf<String?>(null) }
+    fun record() {
+        if (player.duration > 0 && !player.isCurrentMediaItemLive &&
+            player.playbackState != Player.STATE_IDLE) save(player.currentPosition, player.duration)
+    }
+    LaunchedEffect(player) { while (true) { delay(5000); record() } }
     LaunchedEffect(player, quality, language) {
-        val at = player.currentPosition
+        val at = if (player.mediaItemCount == 0) start else player.currentPosition
         val play = player.mediaItemCount == 0 || player.playWhenReady
-        source(info, quality, language)?.let {
+        val found = source(info, quality, language)
+        if (found == null) failed = "No playable stream"
+        found?.let {
             player.setMediaSource(it, at)
             player.prepare()
             player.playWhenReady = play
@@ -87,10 +99,17 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
     }
     DisposableEffect(player) {
         val observer = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_STOP) player.pause()
+            if (e == Lifecycle.Event.ON_STOP) { record(); player.pause() }
         }
+        val listener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (player.duration > 0) save(player.currentPosition, player.duration)
+                failed = error.errorCodeName
+            }
+        }
+        player.addListener(listener)
         owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer); player.release() }
+        onDispose { record(); owner.lifecycle.removeObserver(observer); player.release() }
     }
     Box(modifier) {
         AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
@@ -144,6 +163,13 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 }
             }
         }, update = { it.player = player; it.keepScreenOn = true })
+        failed?.let {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn't play this video", color = Color.White)
+                Text(it, color = Color.White, style = MaterialTheme.typography.bodySmall)
+                Button(retry) { Text("Retry") }
+            }
+        }
         if (controls || menu.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd)) {
             IconButton({ menu = "main" }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }
             DropdownMenu(menu.isNotEmpty(), { menu = "" }) {

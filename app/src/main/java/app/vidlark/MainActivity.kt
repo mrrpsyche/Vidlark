@@ -1,5 +1,9 @@
 package app.vidlark
 import android.os.Bundle
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import org.schabi.newpipe.extractor.stream.Description
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.SystemBarStyle
@@ -76,14 +80,19 @@ private fun App(store: Store) {
     var chip by remember { mutableStateOf("Nightfall") }
     var typed by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    val open: (Video) -> Unit = { pages.add(WatchPage(it)) }
+    var origin by remember { mutableIntStateOf(0) }
+    val open: (Video) -> Unit = {
+        if (pages.none { p -> p is WatchPage }) origin = pages.size
+        pages.add(WatchPage(it))
+    }
     fun back() { pages.removeAt(pages.lastIndex) }
     var lastBack by remember { mutableLongStateOf(0L) }
-    fun toList() { while (pages.lastOrNull() is WatchPage) back() }
-    BackHandler(pages.isNotEmpty() || System.currentTimeMillis() - lastBack < 500) {
+    fun toList() { while (pages.size > origin) back() }
+    LaunchedEffect(lastBack) { if (lastBack > 0) { delay(500); lastBack = 0L } }
+    BackHandler(pages.isNotEmpty() || lastBack > 0) {
         val now = System.currentTimeMillis()
         if (now - lastBack < 500) toList() else if (pages.isNotEmpty()) {
-            val watching = pages.last() is WatchPage
+            val watching = pages.any { it is WatchPage }
             back()
             lastBack = if (watching) now else 0L
         }
@@ -147,7 +156,7 @@ private var attempt by mutableIntStateOf(0)
 private val cache = mutableMapOf<Any, Any>()
 
 fun refresh(key: Any) {
-    cache.remove(key)
+    cache.keys.removeAll { it == key || (it is String && it.startsWith("$key#")) }
     attempt++
 }
 
@@ -246,27 +255,26 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
 @Composable
 fun Library(store: Store, open: (Video) -> Unit, channel: (String) -> Unit) {
     var key by remember { mutableStateOf("history") }
-    var version by remember { mutableIntStateOf(0) }
     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(key == "history", { key = "history" }, { Text("History") })
         FilterChip(key == "later", { key = "later" }, { Text("Watch later") })
         FilterChip(key == "subs", { key = "subs" }, { Text("Channels") })
     }
-    val items = remember(key, version) { store.list(key) }
+    val items = remember(key, store.revision) { store.list(key) }
     if (key == "subs") LazyColumn {
         items(items) { c ->
             if (c.thumb.isEmpty()) LaunchedEffect(c.url) {
                 val icon = withContext(Dispatchers.IO) { runCatching { Youtube.avatar(c.url) }.getOrNull() }
-                if (icon != null) { store.setThumb(c.url, icon); version++ }
+                if (icon != null) { store.setThumb(c.url, icon) }
             }
             ListItem({ Text(c.title) }, Modifier.clickable { channel(c.url) },
                 leadingContent = {
                     AsyncImage(c.thumb, null, Modifier.size(44.dp).clip(CircleShape))
                 }, trailingContent = {
-                TextButton({ store.remove("subs", c.url); version++ }) { Text("Unsubs") }
+                TextButton({ store.remove("subs", c.url) }) { Text("Unsubs") }
             })
         }
-    } else Videos(store, items, open)
+    } else Videos(store, items, open, key)
 }
 
 @Composable
@@ -353,6 +361,9 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
             VideoPlayer(info, store.resolution,
                 if (full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 full, { full = !full },
+                remember(info) { store.resume(video.url) },
+                { at, total -> store.savePosition(video.url, at, total) },
+                { refresh(video.url) },
                 { y -> scope.launch { offset.snapTo(y.coerceAtLeast(0f)) } },
                 { speed ->
                     scope.launch {
@@ -364,25 +375,23 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                 })
             val channel = info.uploaderUrl ?: ""
             var subscribed by remember { mutableStateOf(store.list("subs").any { it.url == channel }) }
-                        var expanded by remember { mutableStateOf(false) }
+                        var about by remember { mutableStateOf(false) }
+            BackHandler(about && !full) { about = false }
             val avatar = info.uploaderAvatars.lastOrNull()?.url ?: ""
             val hidden = remember { store.list("hidden").map { it.url }.toSet() }
             val next = remember(info) {
                 info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() }
                     .distinctBy { it.url }.filter { it.url != video.url && it.url !in hidden }
             }
-            var removed by remember { mutableStateOf(emptySet<String>()) }
-            if (!full) LazyColumn {
+            if (!full && about) DescriptionPanel(video.title, info) { about = false }
+            else if (!full) LazyColumn {
                 item {
                     Column(Modifier.padding(12.dp)) {
-                        Text(video.title, Modifier.clickable { expanded = !expanded },
-                            maxLines = if (expanded) Int.MAX_VALUE else 2,
-                            overflow = TextOverflow.Ellipsis,
+                        Text(video.title, Modifier.fillMaxWidth().clickable { about = true },
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium)
-                        val views = if (info.viewCount >= 0) "${short(info.viewCount)} views" else ""
-                        Text(listOf(views, info.textualUploadDate ?: "")
-                            .filter { it.isNotEmpty() }.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall)
+                        Text(facts(info), Modifier.padding(top = 4.dp),
+                            style = MaterialTheme.typography.bodyMedium)
                         Card(Modifier.fillMaxWidth().padding(top = 10.dp),
                             shape = MaterialTheme.shapes.extraLarge) {
                             Row(Modifier.clickable(enabled = channel.isNotEmpty()) { openChannel(channel) }
@@ -407,11 +416,51 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                         Text("Up next", Modifier.padding(top = 12.dp))
                     }
                 }
-                items(next.filter { it.url !in removed }) { v ->
-                    VideoRow(store, v, open) { removed = removed + v.url }
-                }
+                items(next) { v -> VideoRow(store, v, open) }
             }
         }
     }
+    }
+}
+
+private fun facts(info: StreamInfo): String {
+    val views = if (info.viewCount >= 0) "${short(info.viewCount)} views" else ""
+    val age = info.uploadDate?.instant?.epochSecond?.let { ago(it) } ?: info.textualUploadDate ?: ""
+    return listOf(views, age).filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
+private fun ago(then: Long): String {
+    val seconds = (System.currentTimeMillis() / 1000 - then).coerceAtLeast(0)
+    val (size, name) = listOf(31536000L to "year", 2592000L to "month", 604800L to "week",
+        86400L to "day", 3600L to "hour", 60L to "minute")
+        .firstOrNull { seconds >= it.first } ?: return "just now"
+    val n = seconds / size
+    return "$n $name${if (n > 1) "s" else ""} ago"
+}
+
+@Composable
+private fun DescriptionPanel(title: String, info: StreamInfo, close: () -> Unit) {
+    val text = remember(info) {
+        val d = info.description
+        val raw = d?.content ?: ""
+        if (d?.type == Description.HTML) android.text.Html.fromHtml(raw).toString() else raw
+    }
+    var pulled by remember { mutableFloatStateOf(0f) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().pointerInput(Unit) {
+            detectVerticalDragGestures(onDragStart = { pulled = 0f },
+                onDragEnd = { if (pulled > 80f) close() }) { _, dy -> pulled += dy }
+        }.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Description", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            IconButton(close) { Icon(Icons.Default.Close, "Close") }
+        }
+        HorizontalDivider()
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            val date = info.textualUploadDate ?: ""
+            Text(listOf(facts(info), date).filter { it.isNotEmpty() }.joinToString("\n"),
+                Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
+            Text(text.ifBlank { "No description." })
+        }
     }
 }
