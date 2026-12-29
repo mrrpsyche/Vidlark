@@ -39,6 +39,46 @@ class Store(context: Context) {
 
     fun removeAll(key: String, urls: Set<String>) = save(key, list(key).filter { it.url !in urls })
 
+    fun backup(): String {
+        val data = JSONObject()
+        prefs.all.forEach { (key, value) -> data.put(key, value) }
+        return JSONObject().put("vidlark", 1).put("data", data).toString()
+    }
+
+    // Merges, so restoring never deletes what is already here.
+    fun restore(json: JSONObject) {
+        val data = json.getJSONObject("data")
+        val edit = prefs.edit()
+        listOf("subs", "later", "history").forEach { key ->
+            val merged = JSONArray()
+            val seen = mutableSetOf<String>()
+            listOf(prefs.getString(key, "[]"), data.optString(key, "[]")).forEach { text ->
+                val a = JSONArray(text)
+                for (i in 0 until a.length()) {
+                    val o = a.getJSONObject(i)
+                    if (seen.add(o.getString("u")) && (key == "subs" || merged.length() < 100)) merged.put(o)
+                }
+            }
+            edit.putString(key, merged.toString())
+        }
+        data.keys().forEach {
+            if (it.startsWith("pos:") && !prefs.contains(it)) edit.putString(it, data.getString(it))
+        }
+        val found = JSONArray(data.optString("searches", "[]"))
+        val all = (searches() + List(found.length()) { found.getString(it) }).distinct().take(15)
+        edit.putString("searches", JSONArray(all).toString())
+        if (data.has("resolution")) edit.putInt("resolution", data.getInt("resolution"))
+        edit.apply()
+        revision++
+    }
+
+    fun clearPositions() {
+        val edit = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("pos:") }.forEach { edit.remove(it) }
+        edit.apply()
+        revision++
+    }
+
     var resolution: Int
         get() = prefs.getInt("resolution", 720)
         set(value) = prefs.edit().putInt("resolution", value).apply()

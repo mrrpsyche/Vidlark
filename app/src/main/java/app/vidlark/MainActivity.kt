@@ -1,5 +1,9 @@
 package app.vidlark
 import android.os.Bundle
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.pointer.pointerInput
@@ -278,60 +282,23 @@ fun Library(store: Store, open: (Video) -> Unit, channel: (String) -> Unit) {
 }
 
 @Composable
-fun Settings(store: Store, back: () -> Unit) {
-    var message by remember { mutableStateOf("") }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            message = "Importing…"
-            message = withContext(Dispatchers.IO) {
-                runCatching {
-                    val found = readSubscriptions(context, uri)
-                    if (found.isEmpty()) "No YouTube subscriptions found in this file"
-                    else store.addSubs(found).let { "Imported $it, skipped ${found.size - it}" }
-                }.getOrElse { "Couldn't read this file" }
-            }
-        }
-    }
-    @Composable
-    fun action(title: String, run: () -> Unit) =
-        ListItem({ Text(title) }, Modifier.clickable { run(); message = "Done: $title" })
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        TopBar("Settings", back)
-        var resolution by remember { mutableIntStateOf(store.resolution) }
-        Text("Video", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
-        Text("Maximum resolution", Modifier.padding(horizontal = 16.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(144, 240, 360, 480, 720, 1080).forEach {
-                FilterChip(resolution == it, { resolution = it; store.resolution = it },
-                    { Text("${it}p") })
-            }
-        }
-        Text("Data", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
-        ListItem({ Text("Import subscriptions (ZIP or CSV)") },
-            Modifier.clickable { picker.launch(arrayOf("*/*")) })
-        action("Clear watch history") { store.clear("history") }
-        action("Clear search history") { store.saveSearches(emptyList()) }
-        Text("About", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.primary)
-        ListItem({ Text("Vidlark " + BuildConfig.VERSION_NAME) },
-            supportingContent = { Text("GPL-3.0 · github.com/mrrpsyche/Vidlark") })
-        Text(message, Modifier.padding(16.dp))
-    }
-}
-
-@Composable
 fun Watch(store: Store, video: Video, open: (Video) -> Unit,
           openChannel: (String) -> Unit, close: () -> Unit) {
     var full by remember { mutableStateOf(false) }
     val offset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val activity = LocalContext.current as Activity
-    DisposableEffect(full) {
+    BackHandler(full) { full = false }
+    LaunchedEffect(Unit) { store.add("history", video) }
+    val result = load<StreamInfo>(video.url) { Youtube.details(video.url) }
+    val info = result.data
+    val vertical = info?.videoOnlyStreams?.firstOrNull()?.let { it.height > it.width } == true
+    var seek by remember { mutableStateOf<Long?>(null) }
+    DisposableEffect(full, vertical) {
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         if (full) {
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            activity.requestedOrientation = if (vertical) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             bars.hide(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {
@@ -339,10 +306,6 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
             bars.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    BackHandler(full) { full = false }
-    LaunchedEffect(Unit) { store.add("history", video) }
-    val result = load<StreamInfo>(video.url) { Youtube.details(video.url) }
-    val info = result.data
     Surface(Modifier.fillMaxSize().graphicsLayer {
         translationY = offset.value
         val part = (offset.value / size.height).coerceIn(0f, 1f)
@@ -364,6 +327,7 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                 remember(info) { store.resume(video.url) },
                 { at, total -> store.savePosition(video.url, at, total) },
                 { refresh(video.url) },
+                seek, { seek = null },
                 { y -> scope.launch { offset.snapTo(y.coerceAtLeast(0f)) } },
                 { speed ->
                     scope.launch {
@@ -383,7 +347,7 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                 info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() }
                     .distinctBy { it.url }.filter { it.url != video.url && it.url !in hidden }
             }
-            if (!full && about) DescriptionPanel(video.title, info) { about = false }
+            if (!full && about) DescriptionPanel(video.title, info, { seek = it }) { about = false }
             else if (!full) LazyColumn {
                 item {
                     Column(Modifier.padding(12.dp)) {
@@ -429,17 +393,8 @@ private fun facts(info: StreamInfo): String {
     return listOf(views, age).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
-private fun ago(then: Long): String {
-    val seconds = (System.currentTimeMillis() / 1000 - then).coerceAtLeast(0)
-    val (size, name) = listOf(31536000L to "year", 2592000L to "month", 604800L to "week",
-        86400L to "day", 3600L to "hour", 60L to "minute")
-        .firstOrNull { seconds >= it.first } ?: return "just now"
-    val n = seconds / size
-    return "$n $name${if (n > 1) "s" else ""} ago"
-}
-
 @Composable
-private fun DescriptionPanel(title: String, info: StreamInfo, close: () -> Unit) {
+private fun DescriptionPanel(title: String, info: StreamInfo, jump: (Long) -> Unit, close: () -> Unit) {
     val text = remember(info) {
         val d = info.description
         val raw = d?.content ?: ""
@@ -460,7 +415,22 @@ private fun DescriptionPanel(title: String, info: StreamInfo, close: () -> Unit)
             val date = info.textualUploadDate ?: ""
             Text(listOf(facts(info), date).filter { it.isNotEmpty() }.joinToString("\n"),
                 Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
-            Text(text.ifBlank { "No description." })
+            val color = MaterialTheme.colorScheme.primary
+            Text(remember(text, color) { linked(text.ifBlank { "No description." }, color, jump) })
         }
+    }
+}
+
+// Makes web links and timestamps tappable.
+private fun linked(text: String, color: Color, jump: (Long) -> Unit) = buildAnnotatedString {
+    append(text)
+    val style = TextLinkStyles(SpanStyle(color = color))
+    Regex("""https?://\S+""").findAll(text).forEach {
+        addLink(LinkAnnotation.Url(it.value, style), it.range.first, it.range.last + 1)
+    }
+    Regex("""(?<![\d:/=])(?:\d{1,2}:)?\d{1,2}:\d{2}(?![\d:])""").findAll(text).forEach {
+        val ms = it.value.split(":").fold(0L) { sum, part -> sum * 60 + part.toLong() } * 1000
+        addLink(LinkAnnotation.Clickable("time", style) { _ -> jump(ms) },
+            it.range.first, it.range.last + 1)
     }
 }

@@ -66,7 +66,7 @@ private fun source(info: StreamInfo, max: Int, language: String?): MediaSource? 
 @Composable
 fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 toggleFull: () -> Unit, start: Long, save: (Long, Long) -> Unit,
-                retry: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
+                retry: () -> Unit, seek: Long?, sought: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var speed by remember { mutableFloatStateOf(1f) }
@@ -97,6 +97,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
             player.playWhenReady = play
         }
     }
+    LaunchedEffect(seek) { seek?.let { player.seekTo(it); sought() } }
     DisposableEffect(player) {
         val observer = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_STOP) { record(); player.pause() }

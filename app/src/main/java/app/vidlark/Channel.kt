@@ -1,6 +1,9 @@
 package app.vidlark
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -112,15 +115,11 @@ private fun Content(store: Store, url: String, info: ChannelInfo, picked: Mutabl
         else {
             items(data.items + extra) { entry ->
                 when (entry) {
-                    is StreamInfoItem -> VideoRow(store, entry.toVideo().copy(channel = info.name), open)
-                    is PlaylistInfoItem -> ListItem({ Text(entry.name) },
-                        Modifier.clickable { playlist(entry.url, entry.name) },
-                        supportingContent = {
-                            if (entry.streamCount >= 0) Text("${entry.streamCount} videos")
-                        },
-                        leadingContent = {
-                            AsyncImage(entry.thumbnails.lastOrNull()?.url, null, Modifier.size(100.dp, 56.dp))
-                        })
+                    is StreamInfoItem -> {
+                        val v = entry.toVideo().copy(channel = info.name)
+                        if (chip == ChannelTabs.SHORTS) ShortRow(store, v, open) else VideoRow(store, v, open)
+                    }
+                    is PlaylistInfoItem -> PlaylistRow(entry) { playlist(entry.url, entry.name) }
                 }
             }
             if (Page.isValid(next) && data.tab != null) item {
@@ -143,11 +142,71 @@ private fun Content(store: Store, url: String, info: ChannelInfo, picked: Mutabl
 @Composable
 fun Playlist(store: Store, url: String, name: String, open: (Video) -> Unit, back: () -> Unit) {
     val result = load(url, true) {
-        PlaylistInfo.getInfo(ServiceList.YouTube, url).relatedItems
-            .filterIsInstance<StreamInfoItem>().map { it.toVideo() }
+        val info = PlaylistInfo.getInfo(ServiceList.YouTube, url)
+        info to info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() }
     }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        TopBar(name, back)
-        result.data?.let { Videos(store, it, open) } ?: Status(result.error)
+        TopBar("Playlist", back)
+        val data = result.data
+        if (data == null) Status(result.error)
+        else LazyColumn(Modifier.fillMaxSize()) {
+            val (info, videos) = data
+            item {
+                Column(Modifier.padding(12.dp)) {
+                    AsyncImage(info.thumbnails.lastOrNull()?.url, null,
+                        Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop)
+                    Text(name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleLarge)
+                    val count = if (info.streamCount >= 0) "${info.streamCount} videos" else ""
+                    Text(listOf(info.uploaderName ?: "", count).filter { it.isNotEmpty() }.joinToString(" · "))
+                }
+            }
+            itemsIndexed(videos) { i, v ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${i + 1}", Modifier.padding(start = 12.dp).width(28.dp))
+                    Box(Modifier.weight(1f)) { VideoRow(store, v, open) }
+                }
+            }
+        }
     }
+}
+
+@Composable
+fun PlaylistRow(entry: PlaylistInfoItem, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(horizontal = 12.dp, vertical = 5.dp)) {
+        Column(Modifier.width(140.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.width(124.dp).height(4.dp).background(MaterialTheme.colorScheme.outline))
+            Box(Modifier.padding(top = 2.dp).fillMaxWidth().aspectRatio(16f / 9f)) {
+                AsyncImage(entry.thumbnails.lastOrNull()?.url, null, Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop)
+                if (entry.streamCount >= 0) Text("≡ ${entry.streamCount}",
+                    Modifier.align(Alignment.BottomEnd).padding(3.dp).background(Color(0xCC000000))
+                        .padding(horizontal = 4.dp),
+                    color = Color.White, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(entry.name, maxLines = 2)
+            Text(entry.uploaderName ?: "", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text("Playlist", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+// The Shorts list lacks details, so fetch them only for rows on screen.
+private val shorts = java.util.concurrent.ConcurrentHashMap<String, Video>()
+
+@Composable
+private fun ShortRow(store: Store, v: Video, open: (Video) -> Unit) {
+    val full by produceState(shorts[v.url] ?: v, v.url) {
+        if (shorts[v.url] != null) return@produceState
+        val d = withContext(Dispatchers.IO) { runCatching { Youtube.details(v.url) }.getOrNull() }
+            ?: return@produceState
+        val views = if (d.viewCount >= 0) "${short(d.viewCount)} views" else ""
+        val age = d.uploadDate?.instant?.epochSecond?.let { ago(it) } ?: d.textualUploadDate ?: ""
+        value = v.copy(
+            info = listOf(views, age).filter { it.isNotEmpty() }.joinToString(" · "),
+            length = if (d.duration > 0) android.text.format.DateUtils.formatElapsedTime(d.duration) else "")
+        shorts[v.url] = value
+    }
+    VideoRow(store, full, open)
 }

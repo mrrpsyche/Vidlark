@@ -85,15 +85,10 @@ fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
             Videos(store, found.filterIsInstance<StreamInfoItem>().map { it.toVideo() }, open)
         } else LazyColumn(Modifier.fillMaxSize()) {
             items(found) { entry ->
-                ListItem({ Text(entry.name) },
-                    Modifier.clickable {
-                        if (entry is ChannelInfoItem) channel(entry.url)
-                        else if (entry is PlaylistInfoItem) playlist(entry.url, entry.name)
-                    },
+                if (entry is PlaylistInfoItem) PlaylistRow(entry) { playlist(entry.url, entry.name) }
+                else ListItem({ Text(entry.name) }, Modifier.clickable { channel(entry.url) },
                     leadingContent = {
-                        AsyncImage(entry.thumbnails.lastOrNull()?.url, null,
-                            if (entry is ChannelInfoItem) Modifier.size(48.dp).clip(CircleShape)
-                            else Modifier.size(100.dp, 56.dp))
+                        AsyncImage(entry.thumbnails.lastOrNull()?.url, null, Modifier.size(48.dp).clip(CircleShape))
                     })
             }
         }

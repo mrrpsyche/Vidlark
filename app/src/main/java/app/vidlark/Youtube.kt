@@ -93,3 +93,13 @@ fun short(n: Long): String {
         else -> "$n"
     }
 }
+
+fun ago(then: Long): String {
+    val seconds = (System.currentTimeMillis() / 1000 - then).coerceAtLeast(0)
+    val (size, name) = listOf(31536000L to "year", 2592000L to "month", 604800L to "week",
+        86400L to "day", 3600L to "hour", 60L to "minute")
+        .firstOrNull { seconds >= it.first } ?: return "just now"
+    val n = seconds / size
+    return "$n $name${if (n > 1) "s" else ""} ago"
+}
+

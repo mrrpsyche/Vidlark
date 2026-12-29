@@ -10,6 +10,7 @@ android {
         applicationId = "app.vidlark"
         minSdk = 23
         targetSdk = 35
+        buildConfigField("String", "EXTRACTOR", "\"v0.26.3\"")
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
         versionCode = build
         versionName = "0.2.$build"
