@@ -2,6 +2,9 @@ package app.vidlark
 
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,7 +43,7 @@ private fun videos(info: StreamInfo) = info.videoOnlyStreams
 private fun tracks(info: StreamInfo) = info.audioStreams
     .filter { it.isUrl && it.format == MediaFormat.M4A }
 
-private fun source(info: StreamInfo, max: Int, language: String?): MediaSource? {
+private fun source(info: StreamInfo, max: Int, language: String?, compat: Boolean): MediaSource? {
     val factory = DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(AGENT))
     fun make(url: String) = factory.createMediaSource(MediaItem.fromUri(url))
     val choices = videos(info)
@@ -51,7 +54,8 @@ private fun source(info: StreamInfo, max: Int, language: String?): MediaSource? 
         .ifEmpty { all.filter { it.audioTrackType != AudioTrackType.DUBBED } }
         .ifEmpty { all }
     val audio = wanted.maxByOrNull { it.averageBitrate }
-    if (video != null && audio != null) {
+    val simple = info.videoStreams.any { it.isUrl } || info.hlsUrl.isNotEmpty()
+    if (video != null && audio != null && !(compat && simple)) {
         return MergingMediaSource(make(video.content), make(audio.content))
     }
     info.videoStreams.firstOrNull { it.isUrl }?.let { return make(it.content) }
@@ -66,7 +70,7 @@ private fun source(info: StreamInfo, max: Int, language: String?): MediaSource? 
 @Composable
 fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 toggleFull: () -> Unit, start: Long, save: (Long, Long) -> Unit,
-                retry: () -> Unit, seek: Long?, sought: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
+                compat: Boolean, fail: () -> Unit, seek: Long?, sought: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var speed by remember { mutableFloatStateOf(1f) }
@@ -80,7 +84,6 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
         ExoPlayer.Builder(context)
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
     }
-    var failed by remember(player) { mutableStateOf<String?>(null) }
     fun record() {
         if (player.duration > 0 && !player.isCurrentMediaItemLive &&
             player.playbackState != Player.STATE_IDLE) save(player.currentPosition, player.duration)
@@ -89,8 +92,8 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
     LaunchedEffect(player, quality, language) {
         val at = if (player.mediaItemCount == 0) start else player.currentPosition
         val play = player.mediaItemCount == 0 || player.playWhenReady
-        val found = source(info, quality, language)
-        if (found == null) failed = "No playable stream"
+        val found = source(info, quality, language, compat)
+        if (found == null) fail()
         found?.let {
             player.setMediaSource(it, at)
             player.prepare()
@@ -105,7 +108,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 if (player.duration > 0) save(player.currentPosition, player.duration)
-                failed = error.errorCodeName
+                fail()
             }
         }
         player.addListener(listener)
@@ -164,13 +167,6 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 }
             }
         }, update = { it.player = player; it.keepScreenOn = true })
-        failed?.let {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Couldn't play this video", color = Color.White)
-                Text(it, color = Color.White, style = MaterialTheme.typography.bodySmall)
-                Button(retry) { Text("Retry") }
-            }
-        }
         if (controls || menu.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd)) {
             IconButton({ menu = "main" }) { Icon(Icons.Default.MoreVert, "More", tint = Color.White) }
             DropdownMenu(menu.isNotEmpty(), { menu = "" }) {
@@ -199,4 +195,38 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
             }
         }
     }
+}
+
+// YouTube's own embedded player, used when the streams are refused.
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun OfficialPlayer(url: String, start: Long, modifier: Modifier) {
+    val id = Regex("""(?:v=|/shorts/|youtu\.be/)([\w-]{11})""").find(url)?.groupValues?.get(1) ?: return
+    var web by remember { mutableStateOf<WebView?>(null) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_STOP) web?.onPause()
+            if (e == Lifecycle.Event.ON_START) web?.onResume()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    AndroidView(modifier = modifier, factory = { c ->
+        WebView(c).apply {
+            web = this
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                    request.isForMainFrame
+            }
+            val src = "https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0&fs=0&start=${start / 1000}"
+            val page = """<body style="margin:0;background:#000"><iframe src="$src" width="100%" height="100%"
+                frameborder="0" allow="autoplay; encrypted-media"
+                referrerpolicy="strict-origin-when-cross-origin"></iframe></body>"""
+            loadDataWithBaseURL("https://app.vidlark/", page, "text/html", "utf-8", null)
+        }
+    }, onRelease = { it.destroy() })
 }

@@ -69,6 +69,9 @@ object Youtube {
 
     fun details(url: String): StreamInfo = StreamInfo.getInfo(service, url)
 
+    fun related(url: String): List<Video> =
+        details(url).relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() }
+
 }
 
 fun StreamInfoItem.toVideo(): Video {

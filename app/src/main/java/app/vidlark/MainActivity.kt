@@ -1,5 +1,6 @@
 package app.vidlark
 import android.os.Bundle
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -119,7 +120,10 @@ private fun App(store: Store) {
         null -> Scaffold(
             topBar = {
                 Box {
-                    TopBar("Vidlark") {
+                    androidx.compose.foundation.Image(painterResource(R.drawable.ic_title), "Vidlark",
+                        Modifier.align(Alignment.CenterStart).statusBarsPadding()
+                            .padding(start = 16.dp).height(24.dp).zIndex(1f))
+                    TopBar("") {
                         IconButton({ typed = ""; query = ""; pages.add(SearchPage) }) {
                             Icon(painterResource(R.drawable.ic_search_colour), "Search",
                                 Modifier.size(24.dp), tint = Color.Unspecified)
@@ -236,8 +240,10 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
             .flatMap { it.lowercase().split(" ") }.filter { it.length > 3 }.toSet()
         val queries = (searches.take(3) + liked.entries.sortedByDescending { it.value }
             .take(3).map { it.key }).distinct()
-        val results = queries.map { runCatching { Youtube.search(it) } } +
-            store.list("subs").take(4).map { runCatching { Youtube.latest(it.url) } }
+        val related = history.take(3).map { runCatching { Youtube.related(it.url) } }
+        val suggested = related.flatMap { it.getOrDefault(emptyList()).map { v -> v.url } }
+            .groupingBy { it }.eachCount()
+        val results = related + queries.map { runCatching { Youtube.search(it) } }
         if (results.isNotEmpty() && results.all { it.isFailure })
             throw Exception(results.first().exceptionOrNull())
         val watched = history.map { it.url }.toSet()
@@ -245,7 +251,7 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
             .distinctBy { it.url }.filter { it.url !in watched }
             .sortedByDescending { v ->
                 (liked[v.channel] ?: 0).coerceAtMost(5) * 2 +
-                    words.count { it in v.title.lowercase() }
+                    words.count { it in v.title.lowercase() } + (suggested[v.url] ?: 0) * 3
             }
             .groupBy { it.channel }.values.flatMap { it.take(3).withIndex() }
             .sortedBy { it.index }.map { it.value }
@@ -294,6 +300,8 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
     val info = result.data
     val vertical = info?.videoOnlyStreams?.firstOrNull()?.let { it.height > it.width } == true
     var seek by remember { mutableStateOf<Long?>(null) }
+    var tries by remember { mutableIntStateOf(0) }
+    var official by remember { mutableStateOf(false) }
     DisposableEffect(full, vertical) {
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         if (full) {
@@ -314,19 +322,31 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
         alpha = 1f - part * 0.5f
     }) {
     Column(if (full) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (info == null) {
+        if (info == null && official) {
+            OfficialPlayer(video.url, store.resume(video.url),
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+        }
+        else if (info == null) {
+            if (result.error != null) TextButton({ official = true }) { Text("Use official player") }
             if (result.error == null) {
                 AsyncImage(video.thumb, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
             }
             Status(result.error)
         }
         else {
-            VideoPlayer(info, store.resolution,
+            if (official) {
+                OfficialPlayer(video.url, store.resume(video.url),
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                TextButton({ official = false; tries = 0; refresh(video.url) }) {
+                    Text("Try Vidlark player again")
+                }
+            }
+            else VideoPlayer(info, store.resolution,
                 if (full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 full, { full = !full },
                 remember(info) { store.resume(video.url) },
                 { at, total -> store.savePosition(video.url, at, total) },
-                { refresh(video.url) },
+                tries >= 2, { if (tries < 2) { tries++; refresh(video.url) } else official = true },
                 seek, { seek = null },
                 { y -> scope.launch { offset.snapTo(y.coerceAtLeast(0f)) } },
                 { speed ->
@@ -397,8 +417,8 @@ private fun facts(info: StreamInfo): String {
 private fun DescriptionPanel(title: String, info: StreamInfo, jump: (Long) -> Unit, close: () -> Unit) {
     val text = remember(info) {
         val d = info.description
-        val raw = d?.content ?: ""
-        if (d?.type == Description.HTML) android.text.Html.fromHtml(raw).toString() else raw
+        val raw = d?.content() ?: ""
+        if (d?.type() == Description.Type.HTML) android.text.Html.fromHtml(raw).toString() else raw
     }
     var pulled by remember { mutableFloatStateOf(0f) }
     Column(Modifier.fillMaxSize()) {

@@ -5,7 +5,7 @@ A light, simple, dark-themed YouTube client for Android.
 ## What makes Vidlark different
 
 - **Calm by design.** No autoplay and no mini player. You watch one thing at a time.
-- **Nightfall.** A home feed of suggestions, scored on your phone from your watch history, searches and subscriptions.
+- **Nightfall.** A home feed of suggestions, scored on your phone from your watch history and searches.
 - **No account.** Subscriptions, history and Watch later are stored on your device.
 - **Back that makes sense.** Press once for the previous video, twice quickly to return to where you started.
 - **Small and uncluttered.** Compact rows, two home chips and a short icon-only bar.
@@ -18,6 +18,7 @@ A light, simple, dark-themed YouTube client for Android.
 - Choose audio language, resolution and speed
 - Resume where you left off, with a progress line
 - Video description panel
+- Automatic retry, with YouTube's official player as a backup
 - Channel pages: Videos, Shorts, Playlists, Live, Albums, About
 - Library: History, Watch later and Channels, with multi-select delete
 - Backup and restore; import subscriptions from NewPipe or Google Takeout (ZIP, CSV, JSON)
