@@ -10,7 +10,7 @@ android {
         applicationId = "app.vidlark"
         minSdk = 23
         targetSdk = 35
-        buildConfigField("String", "EXTRACTOR", "\"v0.27.2\"")
+        buildConfigField("String", "EXTRACTOR", "\"v0.26.3\"")
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
         versionCode = build
         versionName = "0.2.$build"
@@ -50,7 +50,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.2")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
 }

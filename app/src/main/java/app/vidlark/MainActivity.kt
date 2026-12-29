@@ -417,8 +417,8 @@ private fun facts(info: StreamInfo): String {
 private fun DescriptionPanel(title: String, info: StreamInfo, jump: (Long) -> Unit, close: () -> Unit) {
     val text = remember(info) {
         val d = info.description
-        val raw = d?.content() ?: ""
-        if (d?.type() == Description.Type.HTML) android.text.Html.fromHtml(raw).toString() else raw
+        val raw = d?.content ?: ""
+        if (d?.type == Description.HTML) android.text.Html.fromHtml(raw).toString() else raw
     }
     var pulled by remember { mutableFloatStateOf(0f) }
     Column(Modifier.fillMaxSize()) {
