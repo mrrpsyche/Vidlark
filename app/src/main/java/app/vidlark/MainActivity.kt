@@ -251,12 +251,14 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
         return
     }
     Feed(store, "nightfall", open) {
-        val liked = history.take(30).groupingBy { it.channel }.eachCount()
-        val words = (searches.take(8) + history.take(8).map { it.title })
-            .flatMap { it.lowercase().split(" ") }.filter { it.length > 3 }.toSet()
+        // Videos left early say little about what you like.
+        val enjoyed = history.filter { store.enjoyed(it.url) }
+        val liked = enjoyed.take(30).groupingBy { it.channel }.eachCount()
+        val interests = (searches.take(8) + enjoyed.take(8).map { it.title })
+            .flatMap { words(it) }.toSet()
         val queries = (searches.take(3) + liked.entries.sortedByDescending { it.value }
             .take(3).map { it.key }).distinct()
-        val related = history.take(3).map { runCatching { Youtube.related(it.url) } }
+        val related = enjoyed.take(3).map { runCatching { Youtube.related(it.url) } }
         val suggested = related.flatMap { it.getOrDefault(emptyList()).map { v -> v.url } }
             .groupingBy { it }.eachCount()
         val results = related + queries.map { runCatching { Youtube.search(it) } }
@@ -264,14 +266,28 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
             throw results.first().exceptionOrNull()!!
         val watched = history.map { it.url }.toSet()
         results.flatMap { it.getOrDefault(emptyList()) }
-            .distinctBy { it.url }.filter { it.url !in watched }
+            .distinctBy { it.url }.filter { it.url !in watched && !isShort(it) }
             .sortedByDescending { v ->
                 (liked[v.channel] ?: 0).coerceAtMost(5) * 2 +
-                    words.count { it in v.title.lowercase() } + (suggested[v.url] ?: 0) * 3
+                    words(v.title).count { it in interests } + (suggested[v.url] ?: 0) * 3
             }
             .groupBy { it.channel }.values.flatMap { it.take(3).withIndex() }
             .sortedBy { it.index }.map { it.value }
+            .let { store.lowerIgnored(it) }
     }
+}
+
+// Filler words that say nothing about a video's topic.
+private val FILLER = ("the and for with this that from you your are was how what why when who " +
+    "new latest official video videos full part episode best top all can will not out " +
+    "hai hain kaise kya wala wali aur mein nahi yeh").split(" ").toSet()
+
+private fun words(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+"))
+    .filter { it.length > 2 && it !in FILLER }.toSet()
+
+private fun isShort(v: Video): Boolean {
+    val seconds = v.length.split(":").fold(0) { sum, part -> sum * 60 + (part.toIntOrNull() ?: 0) }
+    return "/shorts/" in v.url || seconds in 1..60
 }
 
 @Composable

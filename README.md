@@ -10,6 +10,18 @@ A light, simple, dark-themed YouTube client for Android.
 - **Back that makes sense.** Press once for the previous video, twice quickly to return to where you started.
 - **Small and uncluttered.** Compact rows, two home chips and a short icon-only bar.
 
+## How Nightfall works
+
+Nightfall runs on your phone, with no account and no AI server. It suggests videos using your recent searches, the channels you watch often and videos related to what you watched.
+
+- A video shapes your feed only if you watched about 30% of it.
+- Common words like "video" or "official" are ignored.
+- Videos you keep skipping move lower.
+- Shorts are left out.
+- The feed is saved and changes only when you pull to refresh.
+
+To find videos, Vidlark sends searches and video requests to YouTube. Your watch history is stored on your phone.
+
 ## Features
 
 - Home with **Nightfall** and **Subs**, pull to refresh

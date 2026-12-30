@@ -32,6 +32,9 @@ class Store(context: Context) {
         return if (total > 0) (at.toFloat() / total).coerceIn(0f, 1f) else 0f
     }
 
+    // At least 30% watched. Old history without a saved position counts too.
+    fun enjoyed(url: String) = !prefs.contains("pos:$url") || progress(url) >= 0.3f
+
     fun savePosition(url: String, at: Long, total: Long) {
         prefs.edit().putString("pos:$url", "$at/$total").apply()
         revision++
@@ -97,6 +100,15 @@ class Store(context: Context) {
 
     fun saveFeed(key: String, items: List<Video>) = feeds.edit().putString(key,
         JSONObject().put("at", System.currentTimeMillis() / 1000).put("videos", write(items)).toString()).apply()
+
+    // Videos already offered in two Nightfall feeds and not opened go lower.
+    fun lowerIgnored(videos: List<Video>): List<Video> {
+        val old = JSONObject(feeds.getString("shown", "{}"))
+        val new = JSONObject()
+        videos.forEach { new.put(it.url, old.optInt(it.url) + 1) }
+        feeds.edit().putString("shown", new.toString()).apply()
+        return videos.sortedBy { old.optInt(it.url) >= 2 }
+    }
 
     private fun read(array: JSONArray) = List(array.length()) {
         val o = array.getJSONObject(it)
