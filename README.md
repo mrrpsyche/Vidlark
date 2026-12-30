@@ -39,6 +39,8 @@ To find videos, Vidlark sends searches and video requests to YouTube. Your watch
 ## Planned
 
 - More than one way to fetch videos
+- Sponsor blocking (skip sponsored parts of videos)
+- Video downloading
 
 ## Install
 
