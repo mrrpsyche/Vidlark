@@ -5,20 +5,14 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -79,58 +73,39 @@ fun Settings(store: Store, back: () -> Unit) {
     fun leave() { if (section.isEmpty()) back() else { section = ""; message = "" } }
     BackHandler(section.isNotEmpty()) { leave() }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Box(Modifier.fillMaxWidth().padding(12.dp)) {
-            FilledTonalIconButton({ leave() }) { Icon(Icons.Default.KeyboardArrowLeft, "Back") }
-            Text(section.ifEmpty { "Settings" }, Modifier.align(Alignment.Center),
-                style = MaterialTheme.typography.headlineSmall)
-        }
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+        TopBar(section.ifEmpty { "Settings" }, { leave() })
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
             when (section) {
-                "" -> {
-                    Card(Modifier.fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(MaterialTheme.colorScheme.primaryContainer)) {
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Image(painterResource(R.drawable.ic_app), null, Modifier.size(52.dp))
-                            Column(Modifier.padding(start = 14.dp)) {
-                                Text("Vidlark", style = MaterialTheme.typography.titleLarge)
-                                Text("Version " + BuildConfig.VERSION_NAME)
-                            }
-                        }
-                    }
-                    listOf(
-                        Triple("Data", "History | Subs | Watch later", Icons.Default.Delete),
-                        Triple("Backup", "Export | Import", Icons.Default.Refresh),
-                        Triple("Backend", "Extractor | Version", Icons.Default.Build),
-                        Triple("Update", "Check for new releases", Icons.Default.Notifications),
-                        Triple("About", "Project | License | Profile", Icons.Default.Info)
-                    ).forEach { (title, detail, icon) ->
-                        Entry(title, detail, icon) { section = title }
-                        HorizontalDivider(Modifier.padding(start = 72.dp))
-                    }
-                }
+                "" -> listOf(
+                    "Data" to R.drawable.ic_set_data,
+                    "Backup" to R.drawable.ic_set_backup,
+                    "Backend" to R.drawable.ic_set_backend,
+                    "Update" to R.drawable.ic_set_update,
+                    "About" to R.drawable.ic_set_about
+                ).forEach { (title, icon) -> Entry(title, "", icon) { section = title } }
                 "Data" -> listOf<Pair<String, () -> Unit>>(
                     "Clear watch history" to { store.clear("history") },
                     "Clear search history" to { store.saveSearches(emptyList()) },
                     "Clear subscriptions" to { store.clear("subs") },
                     "Clear Watch later" to { store.clear("later") },
                     "Clear resume positions" to { store.clearPositions() }
-                ).forEach { item -> Entry(item.first, "", Icons.Default.Delete) { confirm = item } }
+                ).forEach { item -> Entry(item.first, "", R.drawable.ic_set_delete) { confirm = item } }
                 "Backup" -> {
-                    Entry("Export", "Save everything to one file", Icons.Default.Share) {
+                    Entry("Export", "Save everything to one file", R.drawable.ic_set_export) {
                         exporter.launch("vidlark-backup.json")
                     }
                     Entry("Import", "Vidlark backup, or subscriptions from CSV, JSON, ZIP",
-                        Icons.Default.Refresh) { importer.launch(arrayOf("*/*")) }
+                        R.drawable.ic_set_import) { importer.launch(arrayOf("*/*")) }
                 }
-                "Backend" -> Entry("NewPipeExtractor", BuildConfig.EXTRACTOR + " · in use", Icons.Default.Check) {}
+                "Backend" -> Entry("NewPipeExtractor", BuildConfig.EXTRACTOR + " · in use", R.drawable.ic_set_backend) {}
                 "Update" -> {
                     var auto by remember { mutableStateOf(store.checkUpdates) }
-                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Check when the app opens", Modifier.weight(1f))
                         Switch(auto, { auto = it; store.checkUpdates = it })
                     }
-                    Entry("Check now", "Version " + BuildConfig.VERSION_NAME, Icons.Default.Refresh) {
+                    Entry("Check now", "Version " + BuildConfig.VERSION_NAME, R.drawable.ic_set_update) {
                         message = "Checking…"
                         scope.launch {
                             val result = withContext(Dispatchers.IO) { runCatching { newerRelease() } }
@@ -143,11 +118,12 @@ fun Settings(store: Store, back: () -> Unit) {
                 }
                 "About" -> {
                     val project = "https://github.com/mrrpsyche/Vidlark"
-                    Entry("Project", project, Icons.Default.Info) { links.openUri(project) }
-                    Entry("License", "GPL-3.0", Icons.Default.Info) {
+                    Entry("Version", BuildConfig.VERSION_NAME, R.drawable.ic_set_about) {}
+                    Entry("Project", project, R.drawable.ic_set_project) { links.openUri(project) }
+                    Entry("License", "GPL-3.0", R.drawable.ic_set_license) {
                         links.openUri("https://www.gnu.org/licenses/gpl-3.0.html")
                     }
-                    Entry("Developer", "mrrpsyche", Icons.Default.Person) {
+                    Entry("Developer", "mrrpsyche", R.drawable.ic_set_person) {
                         links.openUri("https://github.com/mrrpsyche")
                     }
                 }
@@ -163,16 +139,14 @@ fun Settings(store: Store, back: () -> Unit) {
 }
 
 @Composable
-private fun Entry(title: String, detail: String, icon: ImageVector, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)),
-            contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimary)
-        }
-        Column(Modifier.padding(start = 16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall)
+private fun Entry(title: String, detail: String, icon: Int, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 64.dp)
+        .padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.padding(start = 24.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
