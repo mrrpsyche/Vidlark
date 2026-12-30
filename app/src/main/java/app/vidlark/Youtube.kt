@@ -10,6 +10,7 @@ import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -30,6 +31,8 @@ object Http : Downloader() {
             values.forEach { builder.addHeader(name, it) }
         }
         client.newCall(builder.build()).execute().use {
+            // 429 means YouTube is blocking this network.
+            if (it.code == 429) throw ReCaptchaException("Too many requests", request.url())
             return Response(it.code, it.message, it.headers.toMultimap(),
                 it.body?.string(), it.request.url.toString())
         }

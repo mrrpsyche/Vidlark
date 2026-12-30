@@ -9,8 +9,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import org.schabi.newpipe.extractor.stream.Description
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -25,7 +23,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -34,24 +31,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
 import kotlinx.coroutines.delay
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.stream.StreamInfo
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -192,50 +183,74 @@ fun Pull(key: Any, content: @Composable () -> Unit) {
 @Composable
 fun Status(error: String?) {
     if (error == null) Skeleton()
-    else Column(Modifier.padding(16.dp)) {
-        Text("Something failed. Check your internet, or update Vidlark.")
-        Text(error, style = MaterialTheme.typography.bodySmall)
-        Button({ attempt++ }) { Text("Retry") }
+    else ErrorBox(error, "Couldn't load", Modifier.fillMaxWidth().padding(top = 48.dp)) { attempt++ }
+}
+
+// Home feeds are saved on the phone and reload only when pulled.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Feed(store: Store, key: String, open: (Video) -> Unit, fetch: () -> List<Video>) {
+    var feed by remember(key) { mutableStateOf(store.feed(key)) }
+    var pulls by remember(key) { mutableIntStateOf(0) }
+    var busy by remember(key) { mutableStateOf(false) }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    LaunchedEffect(key, pulls) {
+        if (pulls == 0 && feed != null) return@LaunchedEffect
+        busy = true
+        error = null
+        withContext(Dispatchers.IO) {
+            runCatching { fetch().also { store.saveFeed(key, it) } }
+        }.onSuccess { feed = store.feed(key) }.onFailure {
+            error = it.toString()
+            if (feed != null) android.widget.Toast.makeText(context,
+                "Couldn't refresh. " + problem(it.toString()).text, android.widget.Toast.LENGTH_SHORT).show()
+        }
+        busy = false
+    }
+    PullToRefreshBox(busy && feed != null, { if (!busy) pulls++ }, Modifier.fillMaxSize()) {
+        val saved = feed
+        if (saved != null) Column {
+            val (at, videos) = saved
+            Text("Updated ${ago(at)}", Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodySmall)
+            Videos(store, videos, open)
+        }
+        else error?.let { ErrorBox(it, "Couldn't load", Modifier.fillMaxWidth().padding(top = 48.dp)) { pulls++ } }
+            ?: Skeleton()
     }
 }
 
-// Home: subscriptions, with channels you watch most ranked first.
+// Home: newest videos from subscribed channels.
 @Composable
 fun Subs(store: Store, open: (Video) -> Unit) {
-    val subs = remember { store.list("subs") }
-    val hidden = store.list("hidden").map { it.url }.toSet()
+    val subs = remember(store.revision) { store.list("subs") }
     if (subs.isEmpty()) {
         Text("Search for a video and tap Subs to fill this list.", Modifier.padding(16.dp))
         return
     }
-    val key = "subs" + subs.joinToString { it.url }
-    val feed = load(key, true) {
+    Feed(store, "subs", open) {
         val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
         val results = try {
             pool.invokeAll(subs.map { c ->
                 java.util.concurrent.Callable { runCatching { Youtube.latest(c.url) } }
             }).map { it.get() }
         } finally { pool.shutdown() }
-        if (results.all { it.isFailure }) throw Exception(results.first().exceptionOrNull())
+        if (results.all { it.isFailure }) throw results.first().exceptionOrNull()!!
         results.flatMap { it.getOrDefault(emptyList()) }.sortedByDescending { it.time }
-    }
-    Pull(key) {
-        feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) }
-            ?: Status(feed.error)
     }
 }
 
 // Nightfall: simple on-device scoring from history and searches.
 @Composable
 fun Nightfall(store: Store, open: (Video) -> Unit) {
-    val hidden = store.list("hidden").map { it.url }.toSet()
     val history = remember { store.list("history") }
     val searches = remember { store.searches() }
     if (history.isEmpty() && searches.isEmpty()) {
         Text("Search and watch something to start Nightfall.", Modifier.padding(16.dp))
         return
     }
-    val feed = load("nightfall", true) {
+    Feed(store, "nightfall", open) {
         val liked = history.take(30).groupingBy { it.channel }.eachCount()
         val words = (searches.take(8) + history.take(8).map { it.title })
             .flatMap { it.lowercase().split(" ") }.filter { it.length > 3 }.toSet()
@@ -246,7 +261,7 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
             .groupingBy { it }.eachCount()
         val results = related + queries.map { runCatching { Youtube.search(it) } }
         if (results.isNotEmpty() && results.all { it.isFailure })
-            throw Exception(results.first().exceptionOrNull())
+            throw results.first().exceptionOrNull()!!
         val watched = history.map { it.url }.toSet()
         results.flatMap { it.getOrDefault(emptyList()) }
             .distinctBy { it.url }.filter { it.url !in watched }
@@ -256,10 +271,6 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
             }
             .groupBy { it.channel }.values.flatMap { it.take(3).withIndex() }
             .sortedBy { it.index }.map { it.value }
-    }
-    Pull("nightfall") {
-        feed.data?.let { all -> Videos(store, all.filter { it.url !in hidden }, open) }
-            ?: Status(feed.error)
     }
 }
 
@@ -324,21 +335,19 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
     }) {
     Column(if (full) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding()) {
         if (info == null) {
-            if (result.error == null) {
+            val failed = result.error
+            if (failed == null) {
                 AsyncImage(video.thumb, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                Skeleton()
+            } else {
+                ErrorBox(failed, "This video couldn't play", Modifier.fillMaxWidth().aspectRatio(16f / 9f)) { tries = 0; refresh(video.url) }
+                Text(video.title, Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium)
             }
-            Status(result.error)
         }
         else {
-            if (error != null) {
-                Column(Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Couldn't play this video")
-                    Text(error.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                    Button({ error = null; tries = 0; refresh(video.url) }) { Text("Retry") }
-                }
-            }
+            val failed = error
+            if (failed != null) ErrorBox(failed, "This video couldn't play", Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                error = null; tries = 0; refresh(video.url) }
             else VideoPlayer(info, store.resolution,
                 if (full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 full, { full = !full },
@@ -362,10 +371,9 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                         var about by remember { mutableStateOf(false) }
             BackHandler(about && !full) { about = false }
             val avatar = info.uploaderAvatars.lastOrNull()?.url ?: ""
-            val hidden = remember { store.list("hidden").map { it.url }.toSet() }
             val next = remember(info) {
                 info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() }
-                    .distinctBy { it.url }.filter { it.url != video.url && it.url !in hidden }
+                    .distinctBy { it.url }.filter { it.url != video.url }
             }
             if (!full && about) DescriptionPanel(video.title, info, { seek = it }) { about = false }
             else if (!full) LazyColumn {

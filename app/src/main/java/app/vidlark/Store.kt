@@ -87,6 +87,30 @@ class Store(context: Context) {
         get() = prefs.getInt("resolution", 720)
         set(value) = prefs.edit().putInt("resolution", value).apply()
 
+    // Kept apart from user data, so backups stay small.
+    private val feeds = context.getSharedPreferences("feeds", Context.MODE_PRIVATE)
+
+    fun feed(key: String): Pair<Long, List<Video>>? = feeds.getString(key, null)?.let {
+        val o = JSONObject(it)
+        o.getLong("at") to read(o.getJSONArray("videos"))
+    }
+
+    fun saveFeed(key: String, items: List<Video>) = feeds.edit().putString(key,
+        JSONObject().put("at", System.currentTimeMillis() / 1000).put("videos", write(items)).toString()).apply()
+
+    private fun read(array: JSONArray) = List(array.length()) {
+        val o = array.getJSONObject(it)
+        Video(o.getString("u"), o.getString("t"), o.getString("c"), o.getString("i"),
+            o.optString("n"), o.optLong("w"), o.optString("l"))
+    }
+
+    private fun write(items: List<Video>) = JSONArray().also { array ->
+        items.forEach {
+            array.put(JSONObject().put("u", it.url).put("t", it.title).put("c", it.channel)
+                .put("i", it.thumb).put("n", it.info).put("w", it.time).put("l", it.length))
+        }
+    }
+
     fun searches(): List<String> {
         val a = JSONArray(prefs.getString("searches", "[]"))
         return List(a.length()) { a.getString(it) }
@@ -97,21 +121,10 @@ class Store(context: Context) {
     fun saveSearches(items: List<String>) =
         prefs.edit().putString("searches", JSONArray(items).toString()).apply()
 
-    fun list(key: String): List<Video> {
-        if (key == "hidden") return emptyList()
-        val array = JSONArray(prefs.getString(key, "[]"))
-        return List(array.length()) {
-            val o = array.getJSONObject(it)
-            Video(o.getString("u"), o.getString("t"), o.getString("c"), o.getString("i"), o.optString("n"), length = o.optString("l"))
-        }
-    }
+    fun list(key: String): List<Video> = read(JSONArray(prefs.getString(key, "[]")))
 
     private fun save(key: String, items: List<Video>) {
-        val array = JSONArray()
-        items.forEach {
-            array.put(JSONObject().put("u", it.url).put("t", it.title)
-                .put("c", it.channel).put("i", it.thumb).put("n", it.info).put("l", it.length))
-        }
+        val array = write(items)
         val edit = prefs.edit().putString(key, array.toString())
         if (key == "history") {
             val keep = items.map { "pos:" + it.url }.toSet()
