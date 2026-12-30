@@ -101,6 +101,24 @@ class Store(context: Context) {
     fun saveFeed(key: String, items: List<Video>) = feeds.edit().putString(key,
         JSONObject().put("at", System.currentTimeMillis() / 1000).put("videos", write(items)).toString()).apply()
 
+    // Related videos seen while watching, so Nightfall need not load them again.
+    fun related(url: String): List<Video>? =
+        feeds.getString("rel:$url", null)?.let { read(JSONArray(it)) }
+
+    fun saveRelated(url: String, items: List<Video>) {
+        if (items.isEmpty()) return
+        feeds.edit().putString("rel:$url", write(items.take(20)).toString()).apply()
+        keepRelated(list("history"))
+    }
+
+    // Only the latest watches are kept, and clearing history removes them.
+    private fun keepRelated(history: List<Video>) {
+        val keep = history.take(10).map { "rel:" + it.url }.toSet()
+        val edit = feeds.edit()
+        feeds.all.keys.filter { it.startsWith("rel:") && it !in keep }.forEach { edit.remove(it) }
+        edit.apply()
+    }
+
     // Videos already offered in two Nightfall feeds and not opened go lower.
     fun lowerIgnored(videos: List<Video>): List<Video> {
         val old = JSONObject(feeds.getString("shown", "{}"))
@@ -141,6 +159,7 @@ class Store(context: Context) {
         if (key == "history") {
             val keep = items.map { "pos:" + it.url }.toSet()
             prefs.all.keys.filter { it.startsWith("pos:") && it !in keep }.forEach { edit.remove(it) }
+            keepRelated(items)
         }
         edit.apply()
         revision++

@@ -258,10 +258,25 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
             .flatMap { words(it) }.toSet()
         val queries = (searches.take(3) + liked.entries.sortedByDescending { it.value }
             .take(3).map { it.key }).distinct()
-        val related = enjoyed.take(3).map { runCatching { Youtube.related(it.url) } }
+        // Run all requests together. Saved related lists need no request.
+        val relatedJobs = enjoyed.take(3).map { v ->
+            java.util.concurrent.Callable {
+                runCatching {
+                    store.related(v.url) ?: Youtube.related(v.url).also { store.saveRelated(v.url, it) }
+                }
+            }
+        }
+        val searchJobs = queries.map { q ->
+            java.util.concurrent.Callable { runCatching { Youtube.search(q) } }
+        }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+        val all = try {
+            pool.invokeAll(relatedJobs + searchJobs).map { it.get() }
+        } finally { pool.shutdown() }
+        val related = all.take(relatedJobs.size)
         val suggested = related.flatMap { it.getOrDefault(emptyList()).map { v -> v.url } }
             .groupingBy { it }.eachCount()
-        val results = related + queries.map { runCatching { Youtube.search(it) } }
+        val results = all
         if (results.isNotEmpty() && results.all { it.isFailure })
             throw results.first().exceptionOrNull()!!
         val watched = history.map { it.url }.toSet()
@@ -391,6 +406,7 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                 info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() }
                     .distinctBy { it.url }.filter { it.url != video.url }
             }
+            LaunchedEffect(info) { store.saveRelated(video.url, next) }
             if (!full && about) DescriptionPanel(video.title, info, { seek = it }) { about = false }
             else if (!full) LazyColumn {
                 item {
