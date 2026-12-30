@@ -75,6 +75,7 @@ private fun App(store: Store) {
     val pages = remember { mutableStateListOf<Page>() }
     var tab by remember { mutableIntStateOf(0) }
     var chip by remember { mutableStateOf("Nightfall") }
+    val saved = rememberSaveableStateHolder()
     var typed by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var origin by remember { mutableIntStateOf(0) }
@@ -131,7 +132,9 @@ private fun App(store: Store) {
             }
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
-                if (tab == 1) Library(store, open) { pages.add(ChannelPage(it)) }
+                if (tab == 1) saved.SaveableStateProvider("library") {
+                    Library(store, open) { pages.add(ChannelPage(it)) }
+                }
                 else {
                     Row(Modifier.padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -307,7 +310,7 @@ private fun isShort(v: Video): Boolean {
 
 @Composable
 fun Library(store: Store, open: (Video) -> Unit, channel: (String) -> Unit) {
-    var key by remember { mutableStateOf("history") }
+    var key by rememberSaveable { mutableStateOf("history") }
     Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(key == "history", { key = "history" }, { Text("History") })
         FilterChip(key == "later", { key = "later" }, { Text("Watch later") })
@@ -357,7 +360,27 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
             bars.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    Surface(Modifier.fillMaxSize().graphicsLayer {
+    val drag: (Float) -> Unit = { y -> scope.launch { offset.snapTo(y.coerceAtLeast(0f)) } }
+    val release: (Float) -> Unit = { speed ->
+        scope.launch {
+            if (offset.value > 500f || speed > 1500f) {
+                offset.animateTo(activity.window.decorView.height.toFloat())
+                close()
+            } else offset.animateTo(0f)
+        }
+    }
+    // Without a player there is nothing else to catch the swipe.
+    LaunchedEffect(error) { if (error != null) full = false }
+    val swipe = if (info != null && error == null) Modifier else Modifier.pointerInput(Unit) {
+        var total = 0f
+        var began = 0L
+        detectVerticalDragGestures(
+            onDragStart = { total = 0f; began = SystemClock.uptimeMillis() },
+            onDragEnd = { release(total * 1000 / (SystemClock.uptimeMillis() - began).coerceAtLeast(1)) },
+            onDragCancel = { release(0f) }
+        ) { _, dy -> total += dy; drag(total) }
+    }
+    Surface(Modifier.fillMaxSize().then(swipe).graphicsLayer {
         translationY = offset.value
         val part = (offset.value / size.height).coerceIn(0f, 1f)
         scaleX = 1f - part * 0.2f
@@ -388,15 +411,7 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                 { code -> if (tries < 2) { tries++; refresh(video.url) } else error = code },
                 { store.resolution = it },
                 seek, { seek = null },
-                { y -> scope.launch { offset.snapTo(y.coerceAtLeast(0f)) } },
-                { speed ->
-                    scope.launch {
-                        if (offset.value > 500f || speed > 1500f) {
-                            offset.animateTo(activity.window.decorView.height.toFloat())
-                            close()
-                        } else offset.animateTo(0f)
-                    }
-                })
+                drag, release)
             val channel = info.uploaderUrl ?: ""
             var subscribed by remember { mutableStateOf(store.list("subs").any { it.url == channel }) }
                         var about by remember { mutableStateOf(false) }
@@ -457,8 +472,8 @@ private fun facts(info: StreamInfo): String {
 private fun DescriptionPanel(title: String, info: StreamInfo, jump: (Long) -> Unit, close: () -> Unit) {
     val text = remember(info) {
         val d = info.description
-        val raw = d?.content ?: ""
-        if (d?.type == Description.HTML) android.text.Html.fromHtml(raw).toString() else raw
+        val raw = d?.content() ?: ""
+        if (d?.type() == Description.Type.HTML) android.text.Html.fromHtml(raw).toString() else raw
     }
     var pulled by remember { mutableFloatStateOf(0f) }
     Column(Modifier.fillMaxSize()) {
