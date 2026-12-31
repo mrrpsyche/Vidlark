@@ -29,4 +29,3 @@ jobs:
         with:
           tag_name: v0.2.${{ github.run_number }}
           files: Vidlark-*.apk
-          prerelease: true
