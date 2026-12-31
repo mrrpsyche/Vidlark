@@ -18,6 +18,13 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -83,6 +90,26 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
         ExoPlayer.Builder(context)
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
     }
+    var notice by remember { mutableStateOf("") }
+    var jumped by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    val store = remember { Store(context) }
+    LaunchedEffect(player) {
+        if (!store.skipSponsors) return@LaunchedEffect
+        val parts = withContext(Dispatchers.IO) { SponsorBlock.segments(info.id) }
+        while (parts.isNotEmpty()) {
+            val at = player.currentPosition
+            val part = parts.firstOrNull { at >= it.first && at < it.last - 500 }
+            if (part != null && player.isPlaying) {
+                player.seekTo(part.last)
+                notice = "Sponsor skipped"
+                delay(1500)
+                notice = ""
+            }
+            delay(250)
+        }
+    }
+    // The time makes each double tap show the label afresh.
+    LaunchedEffect(jumped) { if (jumped != null) { delay(600); jumped = null } }
     fun record() {
         if (player.duration > 0 && !player.isCurrentMediaItemLive &&
             player.playbackState != Player.STATE_IDLE) save(player.currentPosition, player.duration)
@@ -120,6 +147,13 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 setShowNextButton(false)
                 setShowPreviousButton(false)
+                findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.let {
+                    it.setPlayedColor(0xFF90CAF9.toInt())
+                    it.setScrubberColor(0xFF90CAF9.toInt())
+                }
+                // No dark strip behind the time.
+                findViewById<android.view.View>(androidx.media3.ui.R.id.exo_bottom_bar)
+                    ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 findViewById<android.view.View>(androidx.media3.ui.R.id.exo_settings)?.let {
                     it.layoutParams = it.layoutParams.apply { width = 0; height = 0 }
                     it.setPadding(0, 0, 0, 0)
@@ -137,8 +171,9 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                         return true
                     }
                     override fun onDoubleTap(e: MotionEvent): Boolean {
-                        if (e.x < width / 2) this@apply.player?.seekBack()
-                        else this@apply.player?.seekForward()
+                        val left = e.x < width / 2
+                        if (left) this@apply.player?.seekBack() else this@apply.player?.seekForward()
+                        jumped = (if (left) "−10s" else "+10s") to e.eventTime
                         return true
                     }
                 })
@@ -166,11 +201,22 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 }
             }
         }, update = { it.player = player; it.keepScreenOn = true })
+        val label = Modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+        jumped?.let { (text, _) ->
+            Text(text, Modifier.align(if (text.startsWith("+")) Alignment.CenterEnd else Alignment.CenterStart)
+                .padding(24.dp).then(label), color = Color.White)
+        }
+        if (notice.isNotEmpty()) Text(notice, Modifier.align(Alignment.TopCenter).padding(12.dp).then(label),
+            color = Color.White)
         if (controls || menu.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd)) {
             IconButton({ menu = "main" }) {
                 Icon(painterResource(R.drawable.ic_player_settings), "Settings", Modifier.size(24.dp),
                     tint = Color.White)
             }
+            val audioIcon = ImageVector.vectorResource(R.drawable.ic_menu_audio)
+            val qualityIcon = ImageVector.vectorResource(R.drawable.ic_menu_quality)
+            val speedIcon = ImageVector.vectorResource(R.drawable.ic_menu_speed)
             val none = Icons.Default.PlayArrow
             val tick = Icons.Default.Check
             MorphMenu(menu.isNotEmpty(), { menu = "" }, when (menu) {
@@ -188,9 +234,9 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                         Action(it, "", if (language == it) tick else none) { language = it; menu = "" }
                     }
                 else -> listOf(
-                    Action("Audio language", "Choose the voice track", Icons.Default.Face) { menu = "audio" },
-                    Action("Resolution", "Now ${quality}p", Icons.Default.Build) { menu = "video" },
-                    Action("Speed", "Now ${speed}x", Icons.Default.Refresh) { menu = "speed" },
+                    Action("Audio language", "Choose the voice track", audioIcon) { menu = "audio" },
+                    Action("Resolution", "Now ${quality}p", qualityIcon) { menu = "video" },
+                    Action("Speed", "Now ${speed}x", speedIcon) { menu = "speed" },
                     Action("Share", "Send the video link", Icons.Default.Share) {
                         menu = ""; share(context, info.url) })
             })

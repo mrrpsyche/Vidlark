@@ -2,8 +2,8 @@
 
 A light, simple, dark-themed YouTube client for Android.
 ## Who is not for
--**Shorts Addict.** Vidlark doesn't focus or care addict.
--**Youtube login.** Vidlark doesn't have nor gonna in future.
+- **Shorts Addict.** Vidlark doesn't focus or care addict.
+- **Youtube login.** Vidlark doesn't have nor gonna in future.
 ## What makes Vidlark different
 
 - **Calm by design.** No autoplay and no mini player. You watch one thing at a time.
@@ -20,6 +20,7 @@ A light, simple, dark-themed YouTube client for Android.
 - Choose audio language, resolution and speed
 - Resume where you left off, with a progress line
 - Video description panel
+- Skip sponsored parts with [SponsorBlock](https://sponsor.ajay.app) data (can be turned off)
 - Automatic retry when a video fails
 - Channel pages: Videos, Shorts, Playlists, Live, Albums, About
 - Library: History, Watch later and Channels, with multi-select delete
@@ -29,7 +30,6 @@ A light, simple, dark-themed YouTube client for Android.
 ## Planned
 
 - More than one way to fetch videos
-- Sponsor blocking (skip sponsored parts of videos)
 - Video downloading
 
 ## Install

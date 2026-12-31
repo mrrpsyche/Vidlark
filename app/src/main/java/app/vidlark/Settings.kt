@@ -98,7 +98,19 @@ fun Settings(store: Store, back: () -> Unit) {
                     Entry("Import", "Vidlark backup, or subscriptions from CSV, JSON, ZIP",
                         R.drawable.ic_set_import) { importer.launch(arrayOf("*/*")) }
                 }
-                "Backend" -> Entry("NewPipeExtractor", BuildConfig.EXTRACTOR + " · in use", R.drawable.ic_set_backend) {}
+                "Backend" -> {
+                    Entry("NewPipeExtractor", BuildConfig.EXTRACTOR + " · in use", R.drawable.ic_set_backend) {}
+                    var skip by remember { mutableStateOf(store.skipSponsors) }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Skip sponsors")
+                            Text("Uses SponsorBlock", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(skip, { skip = it; store.skipSponsors = it })
+                    }
+                }
                 "Update" -> {
                     var auto by remember { mutableStateOf(store.checkUpdates) }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

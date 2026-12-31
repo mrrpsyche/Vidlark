@@ -82,6 +82,10 @@ class Store(context: Context) {
         revision++
     }
 
+    var skipSponsors: Boolean
+        get() = prefs.getBoolean("sponsors", true)
+        set(value) = prefs.edit().putBoolean("sponsors", value).apply()
+
     var checkUpdates: Boolean
         get() = prefs.getBoolean("updates", true)
         set(value) = prefs.edit().putBoolean("updates", value).apply()
