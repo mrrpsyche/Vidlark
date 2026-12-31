@@ -86,6 +86,12 @@ class Store(context: Context) {
         get() = prefs.getBoolean("sponsors", true)
         set(value) = prefs.edit().putBoolean("sponsors", value).apply()
 
+    // "auto", "manual" or "off" for each kind of part.
+    fun partMode(key: String): String =
+        prefs.getString("part:$key", null) ?: if (key == "sponsor") "auto" else "off"
+
+    fun setPartMode(key: String, mode: String) = prefs.edit().putString("part:$key", mode).apply()
+
     var checkUpdates: Boolean
         get() = prefs.getBoolean("updates", true)
         set(value) = prefs.edit().putBoolean("updates", value).apply()

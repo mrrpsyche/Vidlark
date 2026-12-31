@@ -3,6 +3,7 @@ package app.vidlark
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -124,18 +125,26 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
     var notice by remember { mutableStateOf("") }
     var jumped by remember { mutableStateOf<Pair<String, Long>?>(null) }
     val store = remember { Store(context) }
+    var parts by remember { mutableStateOf(emptyList<Part>()) }
+    var offer by remember { mutableStateOf<Part?>(null) }
     LaunchedEffect(player) {
         if (!store.skipSponsors) return@LaunchedEffect
-        val parts = withContext(Dispatchers.IO) { SponsorBlock.segments(info.id) }
+        val modes = SponsorBlock.kinds.associate { it.key to store.partMode(it.key) }
+        val wanted = modes.filterValues { it != "off" }.keys.toList()
+        if (wanted.isEmpty()) return@LaunchedEffect
+        parts = withContext(Dispatchers.IO) { SponsorBlock.segments(info.id, wanted) }
+        var hide = 0L
         while (parts.isNotEmpty()) {
             val at = player.currentPosition
-            val part = parts.firstOrNull { at >= it.first && at < it.last - 500 }
-            if (part != null && player.isPlaying) {
-                player.seekTo(part.last)
-                notice = "Sponsor skipped"
-                delay(1500)
-                notice = ""
+            val inside = parts.filter { at >= it.start && at < it.end - 500 }
+            val auto = inside.firstOrNull { modes[it.kind.key] == "auto" }
+            if (auto != null && player.isPlaying) {
+                player.seekTo(auto.end)
+                notice = "${auto.kind.name} skipped"
+                hide = SystemClock.uptimeMillis() + 1500
             }
+            offer = inside.firstOrNull { modes[it.kind.key] == "manual" }
+            if (SystemClock.uptimeMillis() > hide) notice = ""
             delay(250)
         }
     }
@@ -247,12 +256,19 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
         val message = if (fast) "2x speed" else notice
         if (message.isNotEmpty()) Text(message,
             Modifier.align(Alignment.TopCenter).padding(12.dp).then(label), color = Color.White)
+        // Sits above the progress bar, also while the controls show.
+        offer?.let { part ->
+            if (!locked) Button({ player.seekTo(part.end); offer = null },
+                Modifier.align(Alignment.BottomEnd).padding(end = if (full) 32.dp else 12.dp, bottom = 64.dp)) {
+                Text("Skip ${part.kind.name.lowercase()}")
+            }
+        }
         if (locked) {
             if (lockShown) Box(Modifier.align(Alignment.TopStart).padding(8.dp)
                 .background(Color.Black.copy(alpha = 0.6f), CircleShape)) {
                 PlayerButton(R.drawable.ic_play_unlock, "Unlock screen", 22) { locked = false; controls = true }
             }
-        } else if (controls) PlayerControls(player, full, menu.isNotEmpty(), toggleFull,
+        } else if (controls) PlayerControls(player, parts, full, menu.isNotEmpty(), toggleFull,
             { locked = true; lockShown = true; controls = false }) { controls = false }
         if (!locked && (controls || menu.isNotEmpty())) Box(Modifier.align(Alignment.TopEnd)) {
             IconButton({ menu = "main" }) {

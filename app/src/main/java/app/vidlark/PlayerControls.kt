@@ -34,7 +34,7 @@ fun PlayerButton(icon: Int, label: String, size: Int = 24, click: () -> Unit) {
 
 // The layer over the video. "hide" runs after three quiet seconds.
 @Composable
-fun BoxScope.PlayerControls(player: Player, full: Boolean, keepOpen: Boolean, toggleFull: () -> Unit,
+fun BoxScope.PlayerControls(player: Player, parts: List<Part>, full: Boolean, keepOpen: Boolean, toggleFull: () -> Unit,
                             lock: () -> Unit, hide: () -> Unit) {
     var position by remember { mutableLongStateOf(player.currentPosition) }
     var length by remember { mutableLongStateOf(player.duration) }
@@ -113,6 +113,13 @@ fun BoxScope.PlayerControls(player: Player, full: Boolean, keepOpen: Boolean, to
                 line(1f, Color.White.copy(alpha = 0.3f))
                 line((player.bufferedPosition.toFloat() / length).coerceIn(0f, 1f), Color.White.copy(alpha = 0.5f))
                 line(part, accent)
+                // Marked parts stay visible over the played line.
+                parts.forEach {
+                    val from = (it.start.toFloat() / length).coerceIn(0f, 1f)
+                    val to = (it.end.toFloat() / length).coerceIn(0f, 1f)
+                    drawRect(Color(it.kind.color), Offset(size.width * from, top),
+                        Size(size.width * (to - from), thick))
+                }
                 drawCircle(accent, (if (dragged == null) 6.dp else 9.dp).toPx(),
                     Offset(size.width * part, size.height / 2))
             }

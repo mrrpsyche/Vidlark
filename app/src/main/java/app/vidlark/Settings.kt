@@ -1,5 +1,8 @@
 package app.vidlark
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -85,8 +88,28 @@ fun Settings(store: Store, back: () -> Unit) {
                 ).forEach { (title, icon) -> Entry(title, "", icon) { section = title } }
                 "Player" -> {
                     var skip by remember { mutableStateOf(store.skipSponsors) }
-                    Toggle("Skip sponsors", "Uses SponsorBlock", R.drawable.ic_set_sponsor, skip) {
+                    Toggle("SponsorBlock", "Skip marked parts of videos", R.drawable.ic_set_sponsor, skip) {
                         skip = it; store.skipSponsors = it
+                    }
+                    if (skip) {
+                        Heading("Auto jumps by itself. Manual shows a Skip button.")
+                        SponsorBlock.kinds.forEach { kind ->
+                            var mode by remember { mutableStateOf(store.partMode(kind.key)) }
+                            Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(12.dp).background(Color(kind.color), CircleShape))
+                                    Text(kind.name, Modifier.padding(start = 12.dp))
+                                }
+                                Row(Modifier.padding(start = 24.dp), Arrangement.spacedBy(8.dp)) {
+                                    listOf("auto" to "Auto", "manual" to "Manual", "off" to "Off")
+                                        .forEach { (value, label) ->
+                                            FilterChip(mode == value,
+                                                { mode = value; store.setPartMode(kind.key, value) },
+                                                { Text(label) })
+                                        }
+                                }
+                            }
+                        }
                     }
                 }
                 "Data & backup" -> {
@@ -131,6 +154,14 @@ fun Settings(store: Store, back: () -> Unit) {
                     }
                     Entry("Developer", "mrrpsyche", R.drawable.ic_set_person) {
                         links.openUri("https://github.com/mrrpsyche")
+                    }
+                    Heading("Support with a star")
+                    listOf(
+                        "Vidlark" to project,
+                        "NewPipeExtractor" to "https://github.com/TeamNewPipe/NewPipeExtractor",
+                        "SponsorBlock" to "https://github.com/ajayyy/SponsorBlock"
+                    ).forEach { (name, link) ->
+                        Entry("Star $name", "Opens GitHub", R.drawable.ic_set_star) { links.openUri(link) }
                     }
                 }
             }
