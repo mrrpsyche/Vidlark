@@ -99,10 +99,13 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 compat: Boolean, fail: (String) -> Unit, keep: (Int) -> Unit, seek: Long?, sought: () -> Unit, drag: (Float) -> Unit, release: (Float) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    var speed by remember { mutableFloatStateOf(1f) }
+    val settings = remember { Store(context) }
+    var speed by remember { mutableFloatStateOf(settings.speed) }
     var quality by remember { mutableIntStateOf(max) }
     var controls by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf("") }
+    // The second is fixed when Share is tapped.
+    var shareAt by remember { mutableLongStateOf(0L) }
     var caption by remember { mutableStateOf<String?>(null) }
     var loop by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(false) }
@@ -120,7 +123,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
-            .build()
+            .build().also { it.setPlaybackSpeed(speed) }
     }
     var notice by remember { mutableStateOf("") }
     var jumped by remember { mutableStateOf<Pair<String, Long>?>(null) }
@@ -268,7 +271,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 .background(Color.Black.copy(alpha = 0.6f), CircleShape)) {
                 PlayerButton(R.drawable.ic_play_unlock, "Unlock screen", 22) { locked = false; controls = true }
             }
-        } else if (controls) PlayerControls(player, parts, full, menu.isNotEmpty(), toggleFull,
+        } else if (controls) PlayerControls(player, info, parts, full, menu.isNotEmpty(), toggleFull,
             { locked = true; lockShown = true; controls = false }) { controls = false }
         if (!locked && (controls || menu.isNotEmpty())) Box(Modifier.align(Alignment.TopEnd)) {
             IconButton({ menu = "main" }) {
@@ -286,7 +289,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
             MorphMenu(menu.isNotEmpty(), { menu = "" }, when (menu) {
                 "speed" -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map {
                     Action("${it}x", "", if (speed == it) tick else none) {
-                        speed = it; player.setPlaybackSpeed(it); menu = "" }
+                        speed = it; settings.speed = it; player.setPlaybackSpeed(it); menu = "" }
                 }
                 "video" -> videos(info).map { height(it.getResolution()) }.distinct().map {
                     Action("${it}p", "", if (quality == it) tick else none) {
@@ -302,7 +305,20 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                     captions(info).map { captionName(it) }.map {
                         Action(it, "", if (caption == it) tick else none) { caption = it; menu = "" }
                     }
+                "share" -> listOf(
+                    Action("Share link", "From the beginning", Icons.Default.Share) {
+                        menu = ""; share(context, info.url) },
+                    Action("Share at ${android.text.format.DateUtils.formatElapsedTime(shareAt)}",
+                        "Starts where you are now", Icons.Default.PlayArrow) {
+                        menu = ""; share(context, "https://youtu.be/${info.id}?t=$shareAt") })
+                "chapters" -> info.streamSegments.map { chapter ->
+                    Action(chapter.title,
+                        android.text.format.DateUtils.formatElapsedTime(chapter.startTimeSeconds.toLong()), none) {
+                        player.seekTo(chapter.startTimeSeconds * 1000L); menu = "" }
+                }
                 else -> listOfNotNull(
+                    if (info.streamSegments.isEmpty()) null else
+                        Action("Chapters", "Jump to a part", loopIcon) { menu = "chapters" },
                     Action("Audio language", "Choose the voice track", audioIcon) { menu = "audio" },
                     Action("Resolution", "Now ${quality}p", qualityIcon) { menu = "video" },
                     Action("Speed", "Now ${speed}x", speedIcon) { menu = "speed" },
@@ -315,7 +331,9 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                     if (full) Action("Zoom to fill", if (zoom) "On" else "Off", zoomIcon) {
                         zoom = !zoom; menu = "" } else null,
                     Action("Share", "Send the video link", Icons.Default.Share) {
-                        menu = ""; share(context, info.url) })
+                        shareAt = player.currentPosition / 1000
+                        if (shareAt >= 5 && !player.isCurrentMediaItemLive) menu = "share"
+                        else { menu = ""; share(context, info.url) } })
             })
         }
     }

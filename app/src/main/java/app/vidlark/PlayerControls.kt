@@ -17,6 +17,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import kotlinx.coroutines.delay
 
 private fun clock(ms: Long): String {
@@ -34,7 +35,7 @@ fun PlayerButton(icon: Int, label: String, size: Int = 24, click: () -> Unit) {
 
 // The layer over the video. "hide" runs after three quiet seconds.
 @Composable
-fun BoxScope.PlayerControls(player: Player, parts: List<Part>, full: Boolean, keepOpen: Boolean, toggleFull: () -> Unit,
+fun BoxScope.PlayerControls(player: Player, info: StreamInfo, parts: List<Part>, full: Boolean, keepOpen: Boolean, toggleFull: () -> Unit,
                             lock: () -> Unit, hide: () -> Unit) {
     var position by remember { mutableLongStateOf(player.currentPosition) }
     var length by remember { mutableLongStateOf(player.duration) }
@@ -78,6 +79,9 @@ fun BoxScope.PlayerControls(player: Player, parts: List<Part>, full: Boolean, ke
         .padding(horizontal = if (full) 32.dp else 12.dp).padding(bottom = if (full) 16.dp else 0.dp)) {
         val known = !live && length > 0
         val part = dragged ?: if (known) (position.toFloat() / length).coerceIn(0f, 1f) else 0f
+        dragged?.let { if (known) Box(Modifier.align(Alignment.CenterHorizontally)) {
+            SeekPreview(info, (it * length).toLong())
+        } }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (live) Text("LIVE", color = Color.White, style = MaterialTheme.typography.labelLarge)
             else if (known) {
@@ -86,7 +90,9 @@ fun BoxScope.PlayerControls(player: Player, parts: List<Part>, full: Boolean, ke
                 Text(" / " + clock(length), color = Color.LightGray,
                     style = MaterialTheme.typography.labelLarge)
             }
-            Spacer(Modifier.weight(1f))
+            val chapter = info.streamSegments.lastOrNull { it.startTimeSeconds * 1000L <= part * length }
+            Text(if (known && chapter != null) " · " + chapter.title else "", Modifier.weight(1f),
+                color = Color.White, maxLines = 1, style = MaterialTheme.typography.labelLarge)
             PlayerButton(if (full) R.drawable.ic_play_small else R.drawable.ic_play_full,
                 if (full) "Leave full screen" else "Full screen", 20, toggleFull)
         }
@@ -119,6 +125,11 @@ fun BoxScope.PlayerControls(player: Player, parts: List<Part>, full: Boolean, ke
                     val to = (it.end.toFloat() / length).coerceIn(0f, 1f)
                     drawRect(Color(it.kind.color), Offset(size.width * from, top),
                         Size(size.width * (to - from), thick))
+                }
+                // A small gap marks where each chapter starts.
+                info.streamSegments.filter { it.startTimeSeconds > 0 }.forEach {
+                    val x = size.width * (it.startTimeSeconds * 1000f / length).coerceIn(0f, 1f)
+                    drawRect(Color.Black, Offset(x, top), Size(2.dp.toPx(), thick))
                 }
                 drawCircle(accent, (if (dragged == null) 6.dp else 9.dp).toPx(),
                     Offset(size.width * part, size.height / 2))

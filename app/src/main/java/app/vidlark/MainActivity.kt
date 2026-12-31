@@ -263,8 +263,13 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
         val liked = enjoyed.take(30).groupingBy { it.channel }.eachCount()
         val interests = (searches.take(8) + enjoyed.take(8).map { it.title })
             .flatMap { words(it) }.toSet()
-        val queries = (searches.take(3) + liked.entries.sortedByDescending { it.value }
-            .take(3).map { it.key }).distinct()
+        // New channels that often appear next to what you watched.
+        val blocked = store.blocked()
+        val known = liked.keys + store.list("subs").map { it.title }
+        val near = enjoyed.take(10).flatMap { store.related(it.url).orEmpty() }
+            .map { it.channel }.filter { it.isNotEmpty() && it !in known && it !in blocked }
+            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3).map { it.key }
+        val queries = (searches.take(3) + near).distinct()
         // Run all requests together. Saved related lists need no request.
         val relatedJobs = enjoyed.take(3).map { v ->
             java.util.concurrent.Callable {
@@ -288,7 +293,7 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
             throw results.first().exceptionOrNull()!!
         val watched = history.map { it.url }.toSet()
         results.flatMap { it.getOrDefault(emptyList()) }
-            .distinctBy { it.url }.filter { it.url !in watched && !isShort(it) }
+            .distinctBy { it.url }.filter { it.url !in watched && !isShort(it) && it.channel !in blocked }
             .sortedByDescending { v ->
                 (liked[v.channel] ?: 0).coerceAtMost(5) * 2 +
                     words(v.title).count { it in interests } + (suggested[v.url] ?: 0) * 3
@@ -458,6 +463,8 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                             style = MaterialTheme.typography.titleMedium)
                         Text(facts(info), Modifier.padding(top = 4.dp),
                             style = MaterialTheme.typography.bodyMedium)
+                        if (video.channel in store.blocked()) Text("You've blocked this channel",
+                            color = MaterialTheme.colorScheme.error)
                         Row(Modifier.fillMaxWidth().padding(top = 10.dp)
                             .clickable(enabled = channel.isNotEmpty()) { openChannel(channel) }
                             .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -482,7 +489,8 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                         Text("Up next", Modifier.padding(top = 12.dp))
                     }
                 }
-                items(next) { v -> VideoRow(store, v, open) }
+                val hidden = store.blocked()
+                items(next.filter { it.channel !in hidden }) { v -> VideoRow(store, v, open) }
             }
         }
     }

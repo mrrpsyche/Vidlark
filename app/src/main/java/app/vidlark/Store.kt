@@ -52,14 +52,14 @@ class Store(context: Context) {
     fun restore(json: JSONObject) {
         val data = json.getJSONObject("data")
         val edit = prefs.edit()
-        listOf("subs", "later", "history").forEach { key ->
+        listOf("subs", "later", "history", "blocked").forEach { key ->
             val merged = JSONArray()
             val seen = mutableSetOf<String>()
             listOf(prefs.getString(key, "[]"), data.optString(key, "[]")).forEach { text ->
                 val a = JSONArray(text)
                 for (i in 0 until a.length()) {
                     val o = a.getJSONObject(i)
-                    if (seen.add(o.getString("u")) && (key == "subs" || merged.length() < 100)) merged.put(o)
+                    if (seen.add(o.getString("u")) && (key == "subs" || key == "blocked" || merged.length() < 100)) merged.put(o)
                 }
             }
             edit.putString(key, merged.toString())
@@ -91,6 +91,20 @@ class Store(context: Context) {
         prefs.getString("part:$key", null) ?: if (key == "sponsor") "auto" else "off"
 
     fun setPartMode(key: String, mode: String) = prefs.edit().putString("part:$key", mode).apply()
+
+    var speed: Float
+        get() = prefs.getFloat("speed", 1f)
+        set(value) = prefs.edit().putFloat("speed", value).apply()
+
+    // Blocked channels are known by name, since video lists carry no channel link.
+    fun blocked(): Set<String> = list("blocked").map { it.title }.toSet()
+
+    fun block(name: String, thumb: String = "") {
+        add("blocked", Video(name, name, name, thumb))
+        save("subs", list("subs").filter { it.title != name })
+    }
+
+    fun unblock(name: String) = remove("blocked", name)
 
     var checkUpdates: Boolean
         get() = prefs.getBoolean("updates", true)
@@ -176,7 +190,7 @@ class Store(context: Context) {
     }
 
     fun add(key: String, v: Video) =
-        save(key, (listOf(v) + list(key).filter { it.url != v.url }).take(if (key == "subs") 5000 else 100))
+        save(key, (listOf(v) + list(key).filter { it.url != v.url }).take(if (key == "subs" || key == "blocked") 5000 else 100))
 
     fun remove(key: String, url: String) = save(key, list(key).filter { it.url != url })
 

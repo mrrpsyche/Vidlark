@@ -83,7 +83,8 @@ fun Search(store: Store, typed: String, query: String, type: (String) -> Unit,
         else if (filter == "videos") {
             Videos(store, found.filterIsInstance<StreamInfoItem>().map { it.toVideo() }, open)
         } else LazyColumn(Modifier.fillMaxSize()) {
-            items(found) { entry ->
+            val blocked = store.blocked()
+            items(found.filter { it is PlaylistInfoItem || it.name !in blocked }) { entry ->
                 if (entry is PlaylistInfoItem) PlaylistRow(entry) { playlist(entry.url, entry.name) }
                 else ListItem({ Text(entry.name) }, Modifier.clickable { channel(entry.url) },
                     leadingContent = {

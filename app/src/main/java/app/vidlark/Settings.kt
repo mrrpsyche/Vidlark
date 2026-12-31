@@ -73,7 +73,16 @@ fun Settings(store: Store, back: () -> Unit) {
             "Backup saved"
         }
     }
-    fun leave() { if (section.isEmpty()) back() else { section = ""; message = "" } }
+    fun leave() {
+        if (section.isEmpty()) back() else {
+            section = when (section) {
+                "SponsorBlock" -> "Player"
+                "Blocked channels" -> "Data & backup"
+                else -> ""
+            }
+            message = ""
+        }
+    }
     BackHandler(section.isNotEmpty()) { leave() }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
@@ -86,7 +95,20 @@ fun Settings(store: Store, back: () -> Unit) {
                     "Updates" to R.drawable.ic_set_update,
                     "About" to R.drawable.ic_set_about
                 ).forEach { (title, icon) -> Entry(title, "", icon) { section = title } }
-                "Player" -> {
+                "Player" -> Entry("SponsorBlock", "Choose what to skip", R.drawable.ic_set_sponsor) {
+                    section = "SponsorBlock"
+                }
+                "Blocked channels" -> {
+                    val names = remember(store.revision) { store.blocked().sorted() }
+                    if (names.isEmpty()) Text("No blocked channels.", Modifier.padding(20.dp))
+                    names.forEach { name ->
+                        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(name, Modifier.weight(1f))
+                            TextButton({ store.unblock(name) }) { Text("Unblock") }
+                        }
+                    }
+                }
+                "SponsorBlock" -> {
                     var skip by remember { mutableStateOf(store.skipSponsors) }
                     Toggle("SponsorBlock", "Skip marked parts of videos", R.drawable.ic_set_sponsor, skip) {
                         skip = it; store.skipSponsors = it
@@ -119,6 +141,10 @@ fun Settings(store: Store, back: () -> Unit) {
                     }
                     Entry("Import", "Vidlark backup, or subscriptions from CSV, JSON, ZIP",
                         R.drawable.ic_set_import) { importer.launch(arrayOf("*/*")) }
+                    Heading("Channels")
+                    Entry("Blocked channels", "See and unblock", R.drawable.ic_set_subs) {
+                        section = "Blocked channels"
+                    }
                     Heading("Clear")
                     listOf<Triple<String, Int, () -> Unit>>(
                         Triple("Clear watch history", R.drawable.ic_set_history) { store.clear("history") },

@@ -70,6 +70,8 @@ fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, delete: (() -> Unit)
                     menu = false; share(context, v.url) },
                 Action("Watch later", "Save it for another time", Icons.Default.DateRange) {
                     store.add("later", v); menu = false },
+                if (v.channel.isEmpty()) null else Action("Block channel", "Hide its videos in Vidlark",
+                    Icons.Default.Close) { menu = false; store.block(v.channel) },
                 delete?.let { remove -> Action("Delete", "Remove from this list", Icons.Default.Delete) {
                     menu = false; remove() } }
             ))
@@ -81,6 +83,11 @@ fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, delete: (() -> Unit)
 fun Videos(store: Store, items: List<Video>, open: (Video) -> Unit, from: String? = null) {
     var picked by remember(from) { mutableStateOf(emptySet<String>()) }
     val selecting = picked.isNotEmpty()
+    // Your own lists stay complete. Everything else hides blocked channels.
+    val shown = if (from != null) items else remember(items, store.revision) {
+        val blocked = store.blocked()
+        items.filter { it.channel !in blocked }
+    }
     fun toggle(url: String) { picked = if (url in picked) picked - url else picked + url }
     BackHandler(selecting) { picked = emptySet() }
     Column(Modifier.fillMaxSize()) {
@@ -91,7 +98,7 @@ fun Videos(store: Store, items: List<Video>, open: (Video) -> Unit, from: String
             TextButton({ store.removeAll(from, picked); picked = emptySet() }) { Text("Delete") }
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            items(items) { v ->
+            items(shown) { v ->
                 VideoRow(store, v, { if (selecting) toggle(v.url) else open(v) },
                     delete = from?.let { key -> { store.remove(key, v.url) } },
                     selected = v.url in picked,

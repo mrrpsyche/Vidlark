@@ -58,6 +58,13 @@ fun Channel(store: Store, url: String, open: (Video) -> Unit,
     val picked = remember(url) { mutableStateOf("") }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar("Channel", back) {
+            result.data?.let { found ->
+                val isBlocked = remember(store.revision) { found.name in store.blocked() }
+                TextButton({
+                    if (isBlocked) store.unblock(found.name)
+                    else store.block(found.name, found.avatars.lastOrNull()?.url ?: "")
+                }) { Text(if (isBlocked) "Unblock" else "Block") }
+            }
             IconButton({ share(context, url) }) { Icon(painterResource(R.drawable.ic_share), "Share") }
         }
         val info = result.data
