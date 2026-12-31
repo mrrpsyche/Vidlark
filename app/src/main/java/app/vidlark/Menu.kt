@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -45,12 +44,10 @@ fun MorphMenu(open: Boolean, close: () -> Unit, actions: List<Action>) {
                     .padding(vertical = 8.dp)) {
                     actions.forEach { action ->
                         Row(Modifier.fillMaxWidth().clickable { action.run() }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(38.dp).background(Color.White, CircleShape),
-                                contentAlignment = Alignment.Center) {
-                                Icon(action.icon, null, Modifier.size(20.dp), tint = Color.Black)
-                            }
+                            Icon(action.icon, null, Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.primary)
                             Column(Modifier.padding(start = 14.dp)) {
                                 Text(action.title, style = MaterialTheme.typography.titleSmall)
                                 if (action.detail.isNotEmpty()) Text(action.detail, color = Color.Gray,
