@@ -1,7 +1,9 @@
 # Vidlark
 
 A light, simple, dark-themed YouTube client for Android.
-
+## Who is not for
+-**Shorts Addict.** Vidlark doesn't focus or care addict.
+-**Youtube login.** Vidlark doesn't have nor gonna in future.
 ## What makes Vidlark different
 
 - **Calm by design.** No autoplay and no mini player. You watch one thing at a time.
