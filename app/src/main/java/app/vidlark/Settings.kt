@@ -78,44 +78,37 @@ fun Settings(store: Store, back: () -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
             when (section) {
                 "" -> listOf(
-                    "Data" to R.drawable.ic_set_data,
-                    "Backup" to R.drawable.ic_set_backup,
-                    "Backend" to R.drawable.ic_set_backend,
-                    "Update" to R.drawable.ic_set_update,
+                    "Player" to R.drawable.ic_set_player,
+                    "Data & backup" to R.drawable.ic_set_data,
+                    "Updates" to R.drawable.ic_set_update,
                     "About" to R.drawable.ic_set_about
                 ).forEach { (title, icon) -> Entry(title, "", icon) { section = title } }
-                "Data" -> listOf<Pair<String, () -> Unit>>(
-                    "Clear watch history" to { store.clear("history") },
-                    "Clear search history" to { store.saveSearches(emptyList()) },
-                    "Clear subscriptions" to { store.clear("subs") },
-                    "Clear Watch later" to { store.clear("later") },
-                    "Clear resume positions" to { store.clearPositions() }
-                ).forEach { item -> Entry(item.first, "", R.drawable.ic_set_delete) { confirm = item } }
-                "Backup" -> {
+                "Player" -> {
+                    var skip by remember { mutableStateOf(store.skipSponsors) }
+                    Toggle("Skip sponsors", "Uses SponsorBlock", R.drawable.ic_set_sponsor, skip) {
+                        skip = it; store.skipSponsors = it
+                    }
+                }
+                "Data & backup" -> {
+                    Heading("Backup")
                     Entry("Export", "Save everything to one file", R.drawable.ic_set_export) {
                         exporter.launch("vidlark-backup.json")
                     }
                     Entry("Import", "Vidlark backup, or subscriptions from CSV, JSON, ZIP",
                         R.drawable.ic_set_import) { importer.launch(arrayOf("*/*")) }
+                    Heading("Clear")
+                    listOf<Triple<String, Int, () -> Unit>>(
+                        Triple("Clear watch history", R.drawable.ic_set_history) { store.clear("history") },
+                        Triple("Clear search history", R.drawable.ic_set_search) { store.saveSearches(emptyList()) },
+                        Triple("Clear subscriptions", R.drawable.ic_set_subs) { store.clear("subs") },
+                        Triple("Clear Watch later", R.drawable.ic_set_later) { store.clear("later") },
+                        Triple("Clear resume positions", R.drawable.ic_set_resume) { store.clearPositions() }
+                    ).forEach { (title, icon, run) -> Entry(title, "", icon) { confirm = title to run } }
                 }
-                "Backend" -> {
-                    Entry("NewPipeExtractor", BuildConfig.EXTRACTOR + " · in use", R.drawable.ic_set_backend) {}
-                    var skip by remember { mutableStateOf(store.skipSponsors) }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("Skip sponsors")
-                            Text("Uses SponsorBlock", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(skip, { skip = it; store.skipSponsors = it })
-                    }
-                }
-                "Update" -> {
+                "Updates" -> {
                     var auto by remember { mutableStateOf(store.checkUpdates) }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Check when the app opens", Modifier.weight(1f))
-                        Switch(auto, { auto = it; store.checkUpdates = it })
+                    Toggle("Check when the app opens", "", R.drawable.ic_set_auto, auto) {
+                        auto = it; store.checkUpdates = it
                     }
                     Entry("Check now", "Version " + BuildConfig.VERSION_NAME, R.drawable.ic_set_update) {
                         message = "Checking…"
@@ -130,7 +123,8 @@ fun Settings(store: Store, back: () -> Unit) {
                 }
                 "About" -> {
                     val project = "https://github.com/mrrpsyche/Vidlark"
-                    Entry("Version", BuildConfig.VERSION_NAME, R.drawable.ic_set_about) {}
+                    Entry("Version", BuildConfig.VERSION_NAME, R.drawable.ic_set_version) {}
+                    Entry("NewPipeExtractor", BuildConfig.EXTRACTOR, R.drawable.ic_set_backend) {}
                     Entry("Project", project, R.drawable.ic_set_project) { links.openUri(project) }
                     Entry("License", "GPL-3.0", R.drawable.ic_set_license) {
                         links.openUri("https://www.gnu.org/licenses/gpl-3.0.html")
@@ -147,6 +141,20 @@ fun Settings(store: Store, back: () -> Unit) {
         AlertDialog({ confirm = null }, title = { Text("$title?") }, text = { Text("This can't be undone.") },
             confirmButton = { TextButton({ run(); confirm = null; message = "Done" }) { Text("Clear") } },
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } })
+    }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(text, Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+}
+
+@Composable
+private fun Toggle(title: String, detail: String, icon: Int, on: Boolean, change: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Entry(title, detail, icon) { change(!on) } }
+        Switch(on, change, Modifier.padding(end = 20.dp))
     }
 }
 
