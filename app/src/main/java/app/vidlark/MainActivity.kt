@@ -1,5 +1,6 @@
 package app.vidlark
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import android.os.Bundle
@@ -346,11 +347,22 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
     BackHandler(full) { full = false }
     LaunchedEffect(Unit) { store.add("history", video) }
     val result = load<StreamInfo>(video.url) { Youtube.details(video.url) }
-    val info = result.data
+    // A fresh copy fetched after a failed link. The page stays as it is meanwhile.
+    var fresh by remember(video.url) { mutableStateOf<StreamInfo?>(null) }
+    var reconnecting by remember(video.url) { mutableStateOf(false) }
+    val info = fresh ?: result.data
     val vertical = info?.videoOnlyStreams?.firstOrNull()?.let { it.height > it.width } == true
     var seek by remember { mutableStateOf<Long?>(null) }
     var tries by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
+    val reconnect: () -> Unit = {
+        reconnecting = true
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { Youtube.details(video.url) } }
+                .onSuccess { fresh = it }.onFailure { error = it.toString() }
+            reconnecting = false
+        }
+    }
     DisposableEffect(full, vertical) {
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         if (full) {
@@ -403,24 +415,36 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
         }
         else {
             val failed = error
-            if (failed != null) ErrorBox(failed, "This video couldn't play", Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                error = null; tries = 0; refresh(video.url) }
-            else VideoPlayer(info, store.resolution,
-                if (full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                full, { full = !full },
-                remember(info) { store.resume(video.url) },
-                { at, total -> store.savePosition(video.url, at, total) },
-                tries >= 2,
-                { code -> if (tries < 2) { tries++; refresh(video.url) } else error = code },
-                { store.resolution = it },
-                seek, { seek = null },
-                drag, release)
+            Box(if (full) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                VideoPlayer(info, store.resolution, Modifier.fillMaxSize(),
+                    full, { full = !full },
+                    remember(video.url) { store.resume(video.url) },
+                    { at, total -> store.savePosition(video.url, at, total) },
+                    tries >= 2,
+                    { code ->
+                        if (!reconnecting) {
+                            if (tries < 2) { tries++; reconnect() } else error = code
+                        }
+                    },
+                    { store.resolution = it },
+                    seek, { seek = null },
+                    drag, release)
+                if (reconnecting) Column(Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator()
+                    Text("Reconnecting…", Modifier.padding(top = 8.dp), color = Color.White)
+                }
+                // Covers the player without removing it, so speed and quality stay.
+                else if (failed != null) ErrorBox(failed, "This video couldn't play",
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).pointerInput(Unit) {}) {
+                    error = null; tries = 0; reconnect() }
+            }
             val channel = info.uploaderUrl ?: ""
             var subscribed by remember { mutableStateOf(store.list("subs").any { it.url == channel }) }
                         var about by remember { mutableStateOf(false) }
             BackHandler(about && !full) { about = false }
             val avatar = info.uploaderAvatars.lastOrNull()?.url ?: ""
-            val next = remember(info) {
+            val next = remember(video.url) {
                 info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() }
                     .distinctBy { it.url }.filter { it.url != video.url }
             }
@@ -434,27 +458,27 @@ fun Watch(store: Store, video: Video, open: (Video) -> Unit,
                             style = MaterialTheme.typography.titleMedium)
                         Text(facts(info), Modifier.padding(top = 4.dp),
                             style = MaterialTheme.typography.bodyMedium)
-                        Card(Modifier.fillMaxWidth().padding(top = 10.dp),
-                            shape = MaterialTheme.shapes.extraLarge) {
-                            Row(Modifier.clickable(enabled = channel.isNotEmpty()) { openChannel(channel) }
-                                .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                AsyncImage(avatar, null, Modifier.size(44.dp).clip(CircleShape),
-                                    contentScale = ContentScale.Crop)
-                                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                    Text(video.channel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (info.uploaderSubscriberCount >= 0) Text(
-                                        "${short(info.uploaderSubscriberCount)} subscribers",
-                                        style = MaterialTheme.typography.bodySmall)
-                                }
-                                val toggle = {
-                                    if (subscribed) store.remove("subs", channel)
-                                    else store.add("subs", Video(channel, video.channel, video.channel, avatar))
-                                    subscribed = !subscribed
-                                }
-                                if (subscribed) OutlinedButton(toggle) { Text("Unsubs") }
-                                else Button(toggle, enabled = channel.isNotEmpty()) { Text("Subs") }
+                        Row(Modifier.fillMaxWidth().padding(top = 10.dp)
+                            .clickable(enabled = channel.isNotEmpty()) { openChannel(channel) }
+                            .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AsyncImage(avatar, null, Modifier.size(36.dp).clip(CircleShape),
+                                contentScale = ContentScale.Crop)
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                Text(video.channel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (info.uploaderSubscriberCount >= 0) Text(
+                                    "${short(info.uploaderSubscriberCount)} subscribers",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            val toggle = {
+                                if (subscribed) store.remove("subs", channel)
+                                else store.add("subs", Video(channel, video.channel, video.channel, avatar))
+                                subscribed = !subscribed
+                            }
+                            if (subscribed) OutlinedButton(toggle) { Text("Unsubs") }
+                            else Button(toggle, enabled = channel.isNotEmpty()) { Text("Subs") }
                         }
+                        HorizontalDivider(Modifier.padding(top = 6.dp))
                         Text("Up next", Modifier.padding(top = 12.dp))
                     }
                 }

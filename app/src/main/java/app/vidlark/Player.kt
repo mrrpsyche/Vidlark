@@ -86,7 +86,9 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
     var language by remember { mutableStateOf<String?>(null) }
     val isFull by rememberUpdatedState(full)
     val onFull by rememberUpdatedState(toggleFull)
-    val player = remember(info) {
+    val onFail by rememberUpdatedState(fail)
+    // One player for the whole video, also across fresh links.
+    val player = remember {
         ExoPlayer.Builder(context)
             .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
     }
@@ -115,7 +117,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
             player.playbackState != Player.STATE_IDLE) save(player.currentPosition, player.duration)
     }
     LaunchedEffect(player) { while (true) { delay(5000); record() } }
-    LaunchedEffect(player, quality, language) {
+    LaunchedEffect(player, info, quality, language) {
         val at = if (player.mediaItemCount == 0) start else player.currentPosition
         val play = player.mediaItemCount == 0 || player.playWhenReady
         val found = source(info, quality, language, compat)
@@ -134,7 +136,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 if (player.duration > 0) save(player.currentPosition, player.duration)
-                fail(error.errorCodeName)
+                onFail(error.errorCodeName)
             }
         }
         player.addListener(listener)
@@ -144,6 +146,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
     Box(modifier) {
         AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
             PlayerView(c).apply {
+                setKeepContentOnPlayerReset(true)
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 setShowNextButton(false)
                 setShowPreviousButton(false)
