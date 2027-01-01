@@ -1,44 +1,56 @@
 # Vidlark
 
-A light, simple, dark-themed YouTube client for Android.
-## Who is not for
-- **Shorts Addict.** Vidlark doesn't focus or care addict.
-- **Youtube login.** Vidlark doesn't have nor gonna in future.
-## What makes Vidlark different
+A light, simple, dark-themed YouTube client for Android. No account, no autoplay.
+
+## Why Vidlark
 
 - **Calm by design.** No autoplay and no mini player. You watch one thing at a time.
-- **Nightfall.** A home feed of suggestions, scored on your phone from your watch history and searches.
-- **No account.** Subscriptions, history and Watch later are stored on your device.
-- **Back that makes sense.** Press once for the previous video, twice quickly to return to where you started.
-- **Small and uncluttered.** Compact rows, two home chips and a short icon-only bar.
+- **Your data stays on your phone.** Subscriptions, history and Watch later are stored on your device.
+- **Nightfall.** A home feed built on your phone from what you watch and search.
+- **Small and uncluttered.** Compact rows and a short icon-only bar.
+
+## Who it's not for
+
+- **Shorts fans.** Vidlark keeps Shorts out of your Nightfall feed and isn't built around them.
+- **YouTube account users.** There is no YouTube login, and none is planned.
 
 ## Features
 
-- Home with **Nightfall** and **Subs**, pull to refresh
+**Watching**
+- Swipe up for full screen, swipe down to close, double tap to skip 10 seconds, hold for 2x speed
+- Resolution, audio language, subtitles and remembered speed
+- Chapters, seek preview, loop, zoom to fill and screen lock
+- Share from the start or from the current time
+
+**Less interruption**
+- [SponsorBlock](https://sponsor.ajay.app): skip sponsors, intros, outros and more, automatically or with a button
+- Block channels you don't want to see
+
+**Finding videos**
+- Nightfall and Subs feeds
 - Search for videos, channels and playlists, with suggestions
-- Player: swipe up for fullscreen, swipe down to close, double-tap to skip 10 seconds
-- Choose audio language, resolution and speed
-- Resume where you left off, with a progress line
-- Video description panel
-- Skip sponsored parts with [SponsorBlock](https://sponsor.ajay.app) data (can be turned off)
-- Automatic retry when a video fails
-- Channel pages: Videos, Shorts, Playlists, Live, Albums, About
-- Library: History, Watch later and Channels, with multi-select delete
-- Backup and restore; import subscriptions from NewPipe or Google Takeout (ZIP, CSV, JSON)
-- Tappable links and timestamps in descriptions
+- Channel pages with videos, playlists and more
 
-## Planned
-
-- More than one way to fetch videos
-- Video downloading
+**Your library**
+- History, Watch later, channels and downloads
+- Download video (up to 1080p) or audio only
+- Backup and restore; import subscriptions from NewPipe or Google Takeout
 
 ## Install
 
-Download the latest APK from this repository's Releases or Actions page. Requires Android 6.0 or newer.
+Download the latest APK from this repository's Releases page. Requires Android 6.0 or newer.
+
+## Privacy
+
+Vidlark has no account and no server of its own. It connects to YouTube for videos, SponsorBlock for marked parts (if turned on) and GitHub to check for updates.
 
 ## Built with
 
 Kotlin, Jetpack Compose, Media3 and [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor).
+
+## Support
+
+If you like Vidlark, give it a star, and one to NewPipeExtractor and SponsorBlock too.
 
 ## Disclaimer
 
