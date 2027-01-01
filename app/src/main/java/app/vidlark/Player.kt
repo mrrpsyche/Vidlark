@@ -104,6 +104,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
     var quality by remember { mutableIntStateOf(max) }
     var controls by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf("") }
+    val download = rememberDownloader()
     // The second is fixed when Share is tapped.
     var shareAt by remember { mutableLongStateOf(0L) }
     var caption by remember { mutableStateOf<String?>(null) }
@@ -284,6 +285,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
             val captionIcon = ImageVector.vectorResource(R.drawable.ic_menu_caption)
             val loopIcon = ImageVector.vectorResource(R.drawable.ic_menu_loop)
             val zoomIcon = ImageVector.vectorResource(R.drawable.ic_menu_zoom)
+            val downloadIcon = ImageVector.vectorResource(R.drawable.ic_set_import)
             val none = Icons.Default.PlayArrow
             val tick = Icons.Default.Check
             MorphMenu(menu.isNotEmpty(), { menu = "" }, when (menu) {
@@ -305,6 +307,8 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                     captions(info).map { captionName(it) }.map {
                         Action(it, "", if (caption == it) tick else none) { caption = it; menu = "" }
                     }
+                "download" -> downloadActions { quality ->
+                    menu = ""; download(info.url, info.name, quality) }
                 "share" -> listOf(
                     Action("Share link", "From the beginning", Icons.Default.Share) {
                         menu = ""; share(context, info.url) },
@@ -330,6 +334,8 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                         menu = "" },
                     if (full) Action("Zoom to fill", if (zoom) "On" else "Off", zoomIcon) {
                         zoom = !zoom; menu = "" } else null,
+                    if (player.isCurrentMediaItemLive) null else
+                        Action("Download", "Save to your phone", downloadIcon) { menu = "download" },
                     Action("Share", "Send the video link", Icons.Default.Share) {
                         shareAt = player.currentPosition / 1000
                         if (shareAt >= 5 && !player.isCurrentMediaItemLive) menu = "share"

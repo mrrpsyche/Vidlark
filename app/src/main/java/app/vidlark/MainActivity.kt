@@ -1,4 +1,5 @@
 package app.vidlark
+import androidx.compose.foundation.horizontalScroll
 import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -276,13 +277,16 @@ fun isShort(v: Video): Boolean {
 @Composable
 fun Library(store: Store, open: (Video) -> Unit, channel: (String) -> Unit) {
     var key by rememberSaveable { mutableStateOf("history") }
-    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(key == "history", { key = "history" }, { Text("History") })
         FilterChip(key == "later", { key = "later" }, { Text("Watch later") })
         FilterChip(key == "subs", { key = "subs" }, { Text("Channels") })
+        FilterChip(key == "downloads", { key = "downloads" }, { Text("Downloads") })
     }
     val items = remember(key, store.revision) { store.list(key) }
-    if (key == "subs") LazyColumn {
+    if (key == "downloads") DownloadList()
+    else if (key == "subs") LazyColumn {
         items(items) { c ->
             if (c.thumb.isEmpty()) LaunchedEffect(c.url) {
                 val icon = withContext(Dispatchers.IO) { runCatching { Youtube.avatar(c.url) }.getOrNull() }
