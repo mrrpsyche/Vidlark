@@ -257,51 +257,7 @@ fun Nightfall(store: Store, open: (Video) -> Unit) {
         Text("Search and watch something to start Nightfall.", Modifier.padding(16.dp))
         return
     }
-    Feed(store, "nightfall", open) {
-        // Videos left early say little about what you like.
-        val enjoyed = history.filter { store.enjoyed(it.url) }
-        val liked = enjoyed.take(30).groupingBy { it.channel }.eachCount()
-        val interests = (searches.take(8) + enjoyed.take(8).map { it.title })
-            .flatMap { words(it) }.toSet()
-        // New channels that often appear next to what you watched.
-        val blocked = store.blocked()
-        val known = liked.keys + store.list("subs").map { it.title }
-        val near = enjoyed.take(10).flatMap { store.related(it.url).orEmpty() }
-            .map { it.channel }.filter { it.isNotEmpty() && it !in known && it !in blocked }
-            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3).map { it.key }
-        val queries = (searches.take(3) + near).distinct()
-        // Run all requests together. Saved related lists need no request.
-        val relatedJobs = enjoyed.take(3).map { v ->
-            java.util.concurrent.Callable {
-                runCatching {
-                    store.related(v.url) ?: Youtube.related(v.url).also { store.saveRelated(v.url, it) }
-                }
-            }
-        }
-        val searchJobs = queries.map { q ->
-            java.util.concurrent.Callable { runCatching { Youtube.search(q) } }
-        }
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
-        val all = try {
-            pool.invokeAll(relatedJobs + searchJobs).map { it.get() }
-        } finally { pool.shutdown() }
-        val related = all.take(relatedJobs.size)
-        val suggested = related.flatMap { it.getOrDefault(emptyList()).map { v -> v.url } }
-            .groupingBy { it }.eachCount()
-        val results = all
-        if (results.isNotEmpty() && results.all { it.isFailure })
-            throw results.first().exceptionOrNull()!!
-        val watched = history.map { it.url }.toSet()
-        results.flatMap { it.getOrDefault(emptyList()) }
-            .distinctBy { it.url }.filter { it.url !in watched && !isShort(it) && it.channel !in blocked }
-            .sortedByDescending { v ->
-                (liked[v.channel] ?: 0).coerceAtMost(5) * 2 +
-                    words(v.title).count { it in interests } + (suggested[v.url] ?: 0) * 3
-            }
-            .groupBy { it.channel }.values.flatMap { it.take(3).withIndex() }
-            .sortedBy { it.index }.map { it.value }
-            .let { store.lowerIgnored(it) }
-    }
+    Feed(store, "nightfall", open) { nightfall(store) }
 }
 
 // Filler words that say nothing about a video's topic.
@@ -309,10 +265,10 @@ private val FILLER = ("the and for with this that from you your are was how what
     "new latest official video videos full part episode best top all can will not out " +
     "hai hain kaise kya wala wali aur mein nahi yeh").split(" ").toSet()
 
-private fun words(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+"))
+fun words(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+"))
     .filter { it.length > 2 && it !in FILLER }.toSet()
 
-private fun isShort(v: Video): Boolean {
+fun isShort(v: Video): Boolean {
     val seconds = v.length.split(":").fold(0) { sum, part -> sum * 60 + (part.toIntOrNull() ?: 0) }
     return "/shorts/" in v.url || seconds in 1..60
 }

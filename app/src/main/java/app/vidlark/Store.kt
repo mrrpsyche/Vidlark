@@ -143,13 +143,16 @@ class Store(context: Context) {
         edit.apply()
     }
 
-    // Videos already offered in two Nightfall feeds and not opened go lower.
-    fun lowerIgnored(videos: List<Video>): List<Video> {
-        val old = JSONObject(feeds.getString("shown", "{}"))
-        val new = JSONObject()
-        videos.forEach { new.put(it.url, old.optInt(it.url) + 1) }
-        feeds.edit().putString("shown", new.toString()).apply()
-        return videos.sortedBy { old.optInt(it.url) >= 2 }
+    // Videos offered in two Nightfall feeds and not opened are left out.
+    fun dropIgnored(videos: List<Video>): List<Video> {
+        val counts = JSONObject(feeds.getString("shown", "{}"))
+        val (ignored, rest) = videos.partition { counts.optInt(it.url) >= 2 }
+        // Only what was near the top counts as offered.
+        rest.take(20).forEach { counts.put(it.url, counts.optInt(it.url) + 1) }
+        if (counts.length() > 1000) counts.keys().asSequence().toList().take(500).forEach { counts.remove(it) }
+        feeds.edit().putString("shown", counts.toString()).apply()
+        // A nearly empty feed is worse than a repeated video.
+        return if (rest.size >= 10) rest else rest + ignored
     }
 
     private fun read(array: JSONArray) = List(array.length()) {
