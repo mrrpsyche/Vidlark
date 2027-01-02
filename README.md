@@ -2,6 +2,13 @@
 
 A light, simple, dark-themed YouTube client for Android. No account, no autoplay.
 
+## Screenshots
+
+<table>
+<tr><td align="center"><img src="screenshots/home.png" width="220" alt="Home"><br>Home</td><td align="center"><img src="screenshots/player.png" width="220" alt="Player"><br>Player</td><td align="center"><img src="screenshots/search.png" width="220" alt="Search"><br>Search</td></tr>
+<tr><td align="center"><img src="screenshots/channel.png" width="220" alt="Channel"><br>Channel</td><td align="center"><img src="screenshots/library.png" width="220" alt="Library"><br>Library</td><td align="center"><img src="screenshots/settings.png" width="220" alt="Settings"><br>Settings</td></tr>
+</table>
+
 ## Why Vidlark
 
 - **Calm by design.** No autoplay and no mini player. You watch one thing at a time.
