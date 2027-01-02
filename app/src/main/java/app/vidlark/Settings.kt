@@ -76,7 +76,7 @@ fun Settings(store: Store, back: () -> Unit) {
     fun leave() {
         if (section.isEmpty()) back() else {
             section = when (section) {
-                "SponsorBlock" -> "Player"
+                "SponsorBlock", "Downloader" -> "Player"
                 "Blocked channels" -> "Data & backup"
                 else -> ""
             }
@@ -95,8 +95,22 @@ fun Settings(store: Store, back: () -> Unit) {
                     "Updates" to R.drawable.ic_set_update,
                     "About" to R.drawable.ic_set_about
                 ).forEach { (title, icon) -> Entry(title, "", icon) { section = title } }
-                "Player" -> Entry("SponsorBlock", "Choose what to skip", R.drawable.ic_set_sponsor) {
-                    section = "SponsorBlock"
+                "Player" -> {
+                    Entry("SponsorBlock", "Choose what to skip", R.drawable.ic_set_sponsor) {
+                        section = "SponsorBlock"
+                    }
+                    Entry("Downloader", "Connections", R.drawable.ic_menu_download) { section = "Downloader" }
+                }
+                "Downloader" -> {
+                    var count by remember { mutableIntStateOf(store.connections) }
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                        Text("Connections: $count")
+                        Text("More can be faster, but YouTube may block you for a while. Used from the next download.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Slider(count.toFloat(), { count = Math.round(it) }, valueRange = 1f..8f, steps = 6,
+                            onValueChangeFinished = { store.connections = count })
+                    }
                 }
                 "Blocked channels" -> {
                     val names = remember(store.revision) { store.blocked().sorted() }
@@ -173,7 +187,10 @@ fun Settings(store: Store, back: () -> Unit) {
                 "About" -> {
                     val project = "https://github.com/mrrpsyche/Vidlark"
                     Entry("Version", BuildConfig.VERSION_NAME, R.drawable.ic_set_version) {}
-                    Entry("NewPipeExtractor", BuildConfig.EXTRACTOR, R.drawable.ic_set_backend) {}
+                    Entry("NewPipeExtractor", BuildConfig.EXTRACTOR, R.drawable.ic_set_backend) {
+                        links.openUri("https://github.com/TeamNewPipe/NewPipeExtractor/releases/tag/" +
+                            BuildConfig.EXTRACTOR)
+                    }
                     Entry("Project", project, R.drawable.ic_set_project) { links.openUri(project) }
                     Entry("License", "GPL-3.0", R.drawable.ic_set_license) {
                         links.openUri("https://www.gnu.org/licenses/gpl-3.0.html")

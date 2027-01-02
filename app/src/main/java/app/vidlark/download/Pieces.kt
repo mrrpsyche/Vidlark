@@ -36,7 +36,8 @@ fun size(link: String): Long {
 }
 
 // Fetches a file in pieces, three at a time. Finished pieces are remembered, so it can continue later.
-fun fetch(link: String, total: Long, target: File, stopped: () -> Boolean, progress: (Long) -> Unit) {
+fun fetch(link: String, total: Long, target: File, stopped: () -> Boolean, connections: Int,
+          progress: (Long) -> Unit) {
     val record = File(target.path + ".done")
     if (!target.exists() || target.length() != total) {
         record.delete()
@@ -85,7 +86,7 @@ fun fetch(link: String, total: Long, target: File, stopped: () -> Boolean, progr
             }
         }
     }
-    val pool = Executors.newFixedThreadPool(3)
+    val pool = Executors.newFixedThreadPool(connections)
     try {
         val running = jobs.map { pool.submit(it) }
         running.forEach { it.get() }

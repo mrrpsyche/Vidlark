@@ -106,6 +106,10 @@ class Store(context: Context) {
 
     fun unblock(name: String) = remove("blocked", name)
 
+    var connections: Int
+        get() = prefs.getInt("connections", 3).coerceIn(1, 8)
+        set(value) = prefs.edit().putInt("connections", value).apply()
+
     var checkUpdates: Boolean
         get() = prefs.getBoolean("updates", true)
         set(value) = prefs.edit().putBoolean("updates", value).apply()

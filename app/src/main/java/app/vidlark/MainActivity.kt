@@ -101,7 +101,8 @@ private fun App(store: Store) {
         }
     }
 
-    when (val page = pages.lastOrNull { it !is WatchPage }) {
+    val page = pages.lastOrNull { it !is WatchPage }
+    Appear(page, if (page == null) 0f else 0.15f, Modifier.fillMaxSize()) { when (page) {
         is ChannelPage -> Channel(store, page.url, open,
             { url, name -> pages.add(PlaylistPage(url, name)) }) { back() }
         is PlaylistPage -> Playlist(store, page.url, page.name, open) { back() }
@@ -137,6 +138,7 @@ private fun App(store: Store) {
             }
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
+                Appear(tab to chip, 0f, Modifier.fillMaxSize()) {
                 if (tab == 1) saved.SaveableStateProvider("library") {
                     Library(store, open) { pages.add(ChannelPage(it)) }
                 }
@@ -149,9 +151,10 @@ private fun App(store: Store) {
                     }
                     if (chip == "Subs") Subs(store, open) else Nightfall(store, open)
                 }
+                }
             }
         }
-    }
+    } }
     val top = pages.lastOrNull()
     if (top is WatchPage) key(top.video.url) {
         Watch(store, top.video, open, { pages.add(ChannelPage(it)) }, { toList() })
@@ -306,7 +309,10 @@ fun Library(store: Store, open: (Video) -> Unit, channel: (String) -> Unit) {
 fun Watch(store: Store, video: Video, open: (Video) -> Unit,
           openChannel: (String) -> Unit, close: () -> Unit) {
     var full by remember { mutableStateOf(false) }
-    val offset = remember { Animatable(0f) }
+    // Starts below the screen and slides up.
+    val opening = LocalContext.current as android.app.Activity
+    val offset = remember { Animatable(opening.window.decorView.height.toFloat()) }
+    LaunchedEffect(Unit) { offset.animateTo(0f, androidx.compose.animation.core.tween(220)) }
     val scope = rememberCoroutineScope()
     val activity = LocalContext.current as Activity
     BackHandler(full) { full = false }
@@ -463,6 +469,12 @@ private fun facts(info: StreamInfo): String {
     return listOf(views, age).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
+// Turns 2025-06-23T09:00:13-07:00 into 23 June 2025.
+private fun readableDate(text: String): String = runCatching {
+    val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(text.take(10))!!
+    java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale.ENGLISH).format(day)
+}.getOrDefault(text)
+
 @Composable
 private fun DescriptionPanel(title: String, info: StreamInfo, jump: (Long) -> Unit, close: () -> Unit) {
     val text = remember(info) {
@@ -482,7 +494,7 @@ private fun DescriptionPanel(title: String, info: StreamInfo, jump: (Long) -> Un
         HorizontalDivider()
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            val date = info.textualUploadDate ?: ""
+            val date = readableDate(info.textualUploadDate ?: "")
             Text(listOf(facts(info), date).filter { it.isNotEmpty() }.joinToString("\n"),
                 Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
             val color = MaterialTheme.colorScheme.primary
@@ -492,7 +504,7 @@ private fun DescriptionPanel(title: String, info: StreamInfo, jump: (Long) -> Un
 }
 
 // Makes web links and timestamps tappable.
-private fun linked(text: String, color: Color, jump: (Long) -> Unit) = buildAnnotatedString {
+fun linked(text: String, color: Color, jump: (Long) -> Unit) = buildAnnotatedString {
     append(text)
     val style = TextLinkStyles(SpanStyle(color = color))
     Regex("""https?://\S+""").findAll(text).forEach {

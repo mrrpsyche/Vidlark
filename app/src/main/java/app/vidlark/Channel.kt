@@ -117,7 +117,8 @@ private fun Content(store: Store, url: String, info: ChannelInfo, picked: Mutabl
             }
         }
         if (chip == "about") item {
-            Text(info.description?.ifBlank { null } ?: "No description.", Modifier.padding(16.dp))
+            Text(linked(info.description?.ifBlank { null } ?: "No description.",
+                    MaterialTheme.colorScheme.primary) {}, Modifier.padding(16.dp))
         } else if (data == null) item { Status(result.error) }
         else {
             items(data.items + extra) { entry ->

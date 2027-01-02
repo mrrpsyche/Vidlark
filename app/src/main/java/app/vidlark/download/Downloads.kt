@@ -21,6 +21,15 @@ object Downloads {
     val cancelled: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
+    val paused: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    // Finished pieces stay, so Resume carries on from them.
+    fun pause(c: Context, url: String) {
+        paused.add(url)
+        update(c, url) { it.copy(state = "paused", note = "") }
+    }
+
     private fun prefs(c: Context) = c.getSharedPreferences("downloads", Context.MODE_PRIVATE)
 
     @Synchronized
@@ -51,12 +60,14 @@ object Downloads {
     fun add(c: Context, url: String, title: String, quality: Int) {
         synchronized(this) {
             cancelled.remove(url)
+            paused.remove(url)
             save(c, listOf(Download(url, title, quality)) + list(c).filter { it.url != url })
         }
         start(c)
     }
 
     fun resume(c: Context, url: String) {
+        paused.remove(url)
         update(c, url) { it.copy(state = "queued", note = "") }
         start(c)
     }

@@ -1,5 +1,9 @@
 package app.vidlark
 
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.net.Uri
@@ -258,8 +262,12 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 .padding(24.dp).then(label), color = Color.White)
         }
         val message = if (fast) "2x speed" else notice
-        if (message.isNotEmpty()) Text(message,
-            Modifier.align(Alignment.TopCenter).padding(12.dp).then(label), color = Color.White)
+        // Keeps the words while the label fades away.
+        var said by remember { mutableStateOf("") }
+        if (message.isNotEmpty()) said = message
+        AnimatedVisibility(message.isNotEmpty(), Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
+            Text(said, Modifier.padding(12.dp).then(label), color = Color.White)
+        }
         // Sits above the progress bar, also while the controls show.
         offer?.let { part ->
             if (!locked) Button({ player.seekTo(part.end); offer = null },
@@ -272,20 +280,28 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                 .background(Color.Black.copy(alpha = 0.6f), CircleShape)) {
                 PlayerButton(R.drawable.ic_play_unlock, "Unlock screen", 22) { locked = false; controls = true }
             }
-        } else if (controls) PlayerControls(player, info, parts, full, menu.isNotEmpty(), toggleFull,
-            { locked = true; lockShown = true; controls = false }) { controls = false }
+        }
+        AnimatedVisibility(controls && !locked, Modifier.matchParentSize(),
+            fadeIn(tween(150)), fadeOut(tween(150))) {
+            Box(Modifier.fillMaxSize()) {
+                PlayerControls(player, info, parts, full, menu.isNotEmpty(), toggleFull,
+                    { locked = true; lockShown = true; controls = false }) { controls = false }
+            }
+        }
         if (!locked && (controls || menu.isNotEmpty())) Box(Modifier.align(Alignment.TopEnd)) {
             IconButton({ menu = "main" }) {
                 Icon(painterResource(R.drawable.ic_player_settings), "Settings", Modifier.size(24.dp),
                     tint = Color.White)
             }
+            val choices = downloadActions(info.url, info) { quality ->
+                menu = ""; download(info.url, info.name, quality) }
             val audioIcon = ImageVector.vectorResource(R.drawable.ic_menu_audio)
             val qualityIcon = ImageVector.vectorResource(R.drawable.ic_menu_quality)
             val speedIcon = ImageVector.vectorResource(R.drawable.ic_menu_speed)
             val captionIcon = ImageVector.vectorResource(R.drawable.ic_menu_caption)
             val loopIcon = ImageVector.vectorResource(R.drawable.ic_menu_loop)
             val zoomIcon = ImageVector.vectorResource(R.drawable.ic_menu_zoom)
-            val downloadIcon = ImageVector.vectorResource(R.drawable.ic_set_import)
+            val downloadIcon = ImageVector.vectorResource(R.drawable.ic_menu_download)
             val none = Icons.Default.PlayArrow
             val tick = Icons.Default.Check
             MorphMenu(menu.isNotEmpty(), { menu = "" }, when (menu) {
@@ -307,8 +323,7 @@ fun VideoPlayer(info: StreamInfo, max: Int, modifier: Modifier, full: Boolean,
                     captions(info).map { captionName(it) }.map {
                         Action(it, "", if (caption == it) tick else none) { caption = it; menu = "" }
                     }
-                "download" -> downloadActions { quality ->
-                    menu = ""; download(info.url, info.name, quality) }
+                "download" -> choices
                 "share" -> listOf(
                     Action("Share link", "From the beginning", Icons.Default.Share) {
                         menu = ""; share(context, info.url) },

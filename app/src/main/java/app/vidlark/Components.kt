@@ -1,4 +1,6 @@
 package app.vidlark
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -66,13 +68,14 @@ fun VideoRow(store: Store, v: Video, open: (Video) -> Unit, delete: (() -> Unit)
         Box {
             var picking by remember { mutableStateOf(false) }
             val download = rememberDownloader()
-            MorphMenu(picking, { picking = false }, downloadActions { quality ->
+            if (picking) MorphMenu(true, { picking = false }, downloadActions(v.url, null) { quality ->
                 picking = false; download(v.url, v.title, quality) })
+            val downloadIcon = ImageVector.vectorResource(R.drawable.ic_menu_download)
             IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More") }
             MorphMenu(menu, { menu = false }, listOfNotNull(
                 Action("Share", "Send the video link", Icons.Default.Share) {
                     menu = false; share(context, v.url) },
-                Action("Download", "Save to your phone", Icons.Default.KeyboardArrowDown) {
+                Action("Download", "Save to your phone", downloadIcon) {
                     menu = false; picking = true },
                 Action("Watch later", "Save it for another time", Icons.Default.DateRange) {
                     store.add("later", v); menu = false },

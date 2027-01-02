@@ -22,7 +22,6 @@ import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.stream.StreamInfo
 
 class DownloadService : Service() {
@@ -72,7 +71,7 @@ class DownloadService : Service() {
     private fun run(item: Download) {
         Downloads.update(this, item.url) { it.copy(state = "active", note = "Starting") }
         val folder = Downloads.folder(this, item.url)
-        val stopped = { item.url in Downloads.cancelled }
+        val stopped = { item.url in Downloads.cancelled || item.url in Downloads.paused }
         try {
             folder.mkdirs()
             var renewed = 0
@@ -87,31 +86,15 @@ class DownloadService : Service() {
             }
             folder.deleteRecursively()
         } catch (e: Exception) {
-            if (stopped()) folder.deleteRecursively()
-            else Downloads.update(this, item.url) { it.copy(state = "paused", note = e.message ?: "Failed") }
+            if (item.url in Downloads.cancelled) folder.deleteRecursively()
+            // A pause has already set its own state.
+            else if (e !is Stopped) Downloads.update(this, item.url) { it.copy(state = "paused", note = e.message ?: "Failed") }
         }
     }
 
     private fun get(item: Download, folder: File, stopped: () -> Boolean) {
         val info: StreamInfo = Youtube.details(item.url)
-        // Only formats that Android can join without extra libraries.
-        val audio = info.audioStreams.filter { it.isUrl && it.format == MediaFormat.M4A }
-            .sortedWith(compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {
-                it.audioTrackType?.name.let { type -> type == null || type == "ORIGINAL" }
-            }.thenByDescending { it.averageBitrate }).firstOrNull()
-        fun height(r: String) = r.substringBefore('p').toIntOrNull() ?: 0
-        val picture = if (item.quality == 0) null else info.videoOnlyStreams
-            .filter { it.isUrl && it.format == MediaFormat.MPEG_4 && it.codec?.startsWith("avc") == true }
-            .filter { height(it.getResolution()) <= item.quality }
-            .maxByOrNull { height(it.getResolution()) }
-        val whole = if (item.quality == 0 || picture != null) null else info.videoStreams
-            .filter { it.isUrl && it.format == MediaFormat.MPEG_4 }
-            .maxByOrNull { height(it.getResolution()) }
-        val links = when {
-            item.quality == 0 -> listOfNotNull(audio?.content)
-            picture != null && audio != null -> listOf(picture.content, audio.content)
-            else -> listOfNotNull(whole?.content)
-        }
+        val links = pickStreams(info, item.quality).map { it.content }
         if (links.isEmpty()) throw IOException("Nothing here can be downloaded")
         val sizes = links.map { size(it) }
         val total = sizes.sum()
@@ -120,7 +103,7 @@ class DownloadService : Service() {
         val files = links.mapIndexed { i, link ->
             // The size is in the name, so a changed stream starts over.
             val file = File(folder, "$i-${sizes[i]}")
-            fetch(link, sizes[i], file, stopped) { got ->
+            fetch(link, sizes[i], file, stopped, Store(this).connections) { got ->
                 val now = System.currentTimeMillis()
                 if (now - shown > 700) synchronized(this) {
                     shown = now

@@ -1,5 +1,10 @@
 package app.vidlark
 
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -51,11 +56,23 @@ fun rememberDownloader(): (String, String, Int) -> Unit {
     }
 }
 
-fun downloadActions(pick: (Int) -> Unit) = listOf(
-    Action("1080p", "Best picture", Icons.Default.PlayArrow) { pick(1080) },
-    Action("720p", "Good picture", Icons.Default.PlayArrow) { pick(720) },
-    Action("360p", "Small file", Icons.Default.PlayArrow) { pick(360) },
-    Action("Audio only", "Smallest file", Icons.Default.PlayArrow) { pick(0) })
+// "known" is the video's info if already loaded. Otherwise it is fetched for the sizes.
+@Composable
+fun downloadActions(url: String, known: StreamInfo?, pick: (Int) -> Unit): List<Action> {
+    val fetched by produceState<StreamInfo?>(null, url, known) {
+        if (known == null) value = withContext(Dispatchers.IO) { runCatching { Youtube.details(url) }.getOrNull() }
+    }
+    val info = known ?: fetched
+    val picture = ImageVector.vectorResource(R.drawable.ic_menu_video)
+    val music = ImageVector.vectorResource(R.drawable.ic_menu_music)
+    return listOf(1080 to "Best picture", 720 to "Good picture", 360 to "Small file", 0 to "Smallest file")
+        .map { (quality, about) ->
+            val bytes = info?.let { estimate(it, quality) } ?: 0L
+            val size = if (bytes > 0) " · about ${(bytes / 1_000_000).coerceAtLeast(1)} MB" else ""
+            Action(if (quality == 0) "Audio only" else "${quality}p", about + size,
+                if (quality == 0) music else picture) { pick(quality) }
+        }
+}
 
 @Composable
 fun DownloadList() {
@@ -87,6 +104,8 @@ fun DownloadList() {
                 },
                 trailingContent = {
                     Row {
+                        if (!stuck && item.state != "done")
+                            TextButton({ Downloads.pause(context, item.url) }) { Text("Pause") }
                         if (stuck) TextButton({ Downloads.resume(context, item.url) }) { Text("Resume") }
                         TextButton({ Downloads.remove(context, item) }) {
                             Text(if (item.state == "done") "Delete" else "Cancel")
